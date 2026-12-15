@@ -2,7 +2,7 @@
 
 工程仍由 STM32CubeMX 6.5.0 / FW_F4 V1.27.1 生成，外设由 `Mangguo.ioc` 配置；
 FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（FreeRTOS 在 `OpenLib/FreeRTOS`，
-其余库也在工程内 `OpenLib/`），不再依赖外部 `D:\micor_process_prj\OpenLib`。
+其余库也在工程内 `OpenLib/`），不再依赖工程外的共享库目录。
 
 ## 已完成
 

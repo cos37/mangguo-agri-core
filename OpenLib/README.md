@@ -1,6 +1,6 @@
 # 工程内第三方库
 
-本目录是 Mangguo 工程自带的第三方库副本，构建不依赖工程外的 `D:\micor_process_prj\OpenLib`。
+本目录是 Mangguo 工程自带的第三方库副本，构建不依赖工程外的共享库目录。
 CubeMX/Makefile 通过 `Makefile.extra` 中的 `OPENLIB_DIR := OpenLib` 引用本目录。
 
 | 目录 | 版本 / 来源 | 复制内容 | 备注 |
