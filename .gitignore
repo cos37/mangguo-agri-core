@@ -1,0 +1,30 @@
+# Build output
+build/
+*.o
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+*.lst
+*.su
+
+# CubeMX / IDE local state (contains absolute paths)
+.mxproject
+.vscode/
+.idea/
+*.bak
+*~
+
+# CMSIS pack parts not used by this project (kept locally, not published)
+Drivers/CMSIS/Lib/
+Drivers/CMSIS/DSP/
+Drivers/CMSIS/NN/
+Drivers/CMSIS/RTOS/
+Drivers/CMSIS/RTOS2/
+Drivers/CMSIS/Core_A/
+Drivers/CMSIS/docs/
+
+# Vendor manual is copyrighted; keep it local only
+Drivers/Emm42/docs/*
+!Drivers/Emm42/docs/README.md

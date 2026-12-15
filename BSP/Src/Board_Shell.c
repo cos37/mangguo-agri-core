@@ -1,0 +1,177 @@
+// LetterShell port on USART1 plus a few SD/FatFs diagnostic commands.
+#include "Board_Shell.h"
+#include "Board_Console.h"
+#include "Board_Storage.h"
+#include "Board_Sd.h"
+#include "shell.h"
+#include "ff.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include <string.h>
+
+static Shell s_shell;
+static char s_shell_buffer[512];
+
+void Board_Shell_Init(void)
+{
+    s_shell.write = Board_Console_Write;
+    s_shell.read = Board_Console_Read;
+    shellInit(&s_shell, s_shell_buffer, sizeof(s_shell_buffer));
+}
+
+Shell *Board_Shell_Get(void)
+{
+    return &s_shell;
+}
+
+static int Shell_CmdSdInfo(int argc, char *argv[])
+{
+    Board_Sd_Info_t info;
+    uint32_t free_mb = 0;
+    uint32_t total_mb = 0;
+
+    (void)argc;
+    (void)argv;
+    Board_Sd_GetInfo(&info);
+    shellPrint(&s_shell, "SD CD=%s init=%s type=%s blocks=%lu size=%lu\r\n",
+               info.present ? "yes" : "no",
+               info.initialized ? "yes" : "no",
+               info.card_type ? "SDHC/SDXC" : "SDSC",
+               (unsigned long)info.block_count,
+               (unsigned long)info.block_size);
+    if (info.initialized)
+    {
+        uint32_t mb = (uint32_t)(((uint64_t)info.block_count * info.block_size) >> 20);
+        shellPrint(&s_shell, "SD capacity ~%lu MB\r\n", (unsigned long)mb);
+    }
+    if (Board_Storage_IsMounted())
+    {
+        FRESULT res = Board_Storage_GetUsage(&free_mb, &total_mb);
+        shellPrint(&s_shell, "FAT mount=yes usage res=%d free=%lu total=%lu MB\r\n",
+                   (int)res, (unsigned long)free_mb, (unsigned long)total_mb);
+    }
+    else
+    {
+        shellPrint(&s_shell, "FAT mount=no\r\n");
+    }
+    return 0;
+}
+
+static int Shell_CmdSdMount(int argc, char *argv[])
+{
+    FRESULT res;
+
+    (void)argc;
+    (void)argv;
+    Board_Storage_Unmount();
+    res = Board_Storage_Mount();
+    shellPrint(&s_shell, "f_mount(0:) = %d (%s)\r\n", (int)res,
+               (res == FR_OK) ? "OK" : "failed");
+    return 0;
+}
+
+static int Shell_CmdSdTest(int argc, char *argv[])
+{
+    static const char payload[] = "Mangguo SDIO DMA ping-pong + FatFs test\r\n";
+    char readback[sizeof(payload)] = {0};
+    FIL file;
+    UINT written = 0;
+    UINT read = 0;
+    FRESULT res;
+    uint8_t ok = 0;
+
+    (void)argc;
+    (void)argv;
+    res = f_open(&file, "0:/sdtest.txt", FA_CREATE_ALWAYS | FA_WRITE);
+    if (res == FR_OK)
+    {
+        res = f_write(&file, payload, (UINT)(sizeof(payload) - 1U), &written);
+        f_close(&file);
+    }
+    if ((res == FR_OK) && (written == (UINT)(sizeof(payload) - 1U)))
+    {
+        res = f_open(&file, "0:/sdtest.txt", FA_READ);
+        if (res == FR_OK)
+        {
+            res = f_read(&file, readback, (UINT)sizeof(readback), &read);
+            f_close(&file);
+            ok = ((res == FR_OK) && (read == (UINT)(sizeof(payload) - 1U)) &&
+                  (memcmp(readback, payload, sizeof(payload) - 1U) == 0)) ? 1U : 0U;
+        }
+    }
+    shellPrint(&s_shell, "sdtest %s (res=%d written=%u read=%u)\r\n",
+               ok ? "PASS" : "FAIL", (int)res, (unsigned)written, (unsigned)read);
+    return 0;
+}
+
+static int Shell_CmdLs(int argc, char *argv[])
+{
+    const char *path = (argc > 1) ? argv[1] : "0:/";
+    DIR dir;
+    FILINFO info;
+    FRESULT res;
+
+    res = f_opendir(&dir, path);
+    if (res != FR_OK)
+    {
+        shellPrint(&s_shell, "ls: f_opendir('%s') = %d\r\n", path, (int)res);
+        return -1;
+    }
+    for (;;)
+    {
+        res = f_readdir(&dir, &info);
+        if ((res != FR_OK) || (info.fname[0] == '\0'))
+        {
+            break;
+        }
+        shellPrint(&s_shell, "%c %10lu %s\r\n",
+                   (info.fattrib & AM_DIR) ? 'd' : '-',
+                   (unsigned long)info.fsize,
+                   info.fname);
+    }
+    f_closedir(&dir);
+    return 0;
+}
+
+static int Shell_CmdCd(int argc, char *argv[])
+{
+    FRESULT res;
+
+    if (argc < 2)
+    {
+        shellPrint(&s_shell, "usage: cd <path>\r\n");
+        return -1;
+    }
+    res = f_chdir(argv[1]);
+    shellPrint(&s_shell, "cd: %d\r\n", (int)res);
+    return 0;
+}
+
+static int Shell_CmdHeap(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+    shellPrint(&s_shell, "FreeRTOS heap free=%u bytes, tick=%lu\r\n",
+               (unsigned)xPortGetFreeHeapSize(),
+               (unsigned long)xTaskGetTickCount());
+    return 0;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    sdinfo, Shell_CmdSdInfo, show SD card and FatFs status);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    sdmount, Shell_CmdSdMount, mount FatFs volume 0:);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    sdtest, Shell_CmdSdTest, write and verify 0:/sdtest.txt);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    ls, Shell_CmdLs, list a FatFs directory);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    cd, Shell_CmdCd, change FatFs current directory);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    heap, Shell_CmdHeap, show FreeRTOS heap status);

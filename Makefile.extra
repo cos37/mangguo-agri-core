@@ -1,0 +1,92 @@
+# ---------------------------------------------------------------------------
+# Extra sources for the Mangguo project (included by the CubeMX Makefile).
+# Third-party sources are vendored inside the project tree under OpenLib/.
+# ---------------------------------------------------------------------------
+OPENLIB_DIR := OpenLib
+LVGL_DIR := $(OPENLIB_DIR)/lvgl-release-v8.3
+FATFS_DIR := $(OPENLIB_DIR)/FatFs/source
+LETTERSHELL_DIR := $(OPENLIB_DIR)/letter-shell/src
+
+# LVGL 8.3 sources actually referenced by lv_conf.h. Optional image decoders
+# (libs/*), SDL and the architecture-specific GPU backends are intentionally
+# omitted because they are disabled in lv_conf.h.
+LVGL_DIRS := \
+  src/core \
+  src/draw \
+  src/draw/sw \
+  src/font \
+  src/hal \
+  src/misc \
+  src/widgets \
+  src/extra \
+  src/extra/layouts/flex \
+  src/extra/layouts/grid \
+  src/extra/others/fragment \
+  src/extra/others/gridnav \
+  src/extra/others/ime \
+  src/extra/others/imgfont \
+  src/extra/others/monkey \
+  src/extra/others/msg \
+  src/extra/others/snapshot \
+  src/extra/themes/basic \
+  src/extra/themes/default \
+  src/extra/themes/mono \
+  src/extra/widgets/animimg \
+  src/extra/widgets/calendar \
+  src/extra/widgets/chart \
+  src/extra/widgets/colorwheel \
+  src/extra/widgets/imgbtn \
+  src/extra/widgets/keyboard \
+  src/extra/widgets/led \
+  src/extra/widgets/list \
+  src/extra/widgets/menu \
+  src/extra/widgets/meter \
+  src/extra/widgets/msgbox \
+  src/extra/widgets/span \
+  src/extra/widgets/spinbox \
+  src/extra/widgets/spinner \
+  src/extra/widgets/tabview \
+  src/extra/widgets/tileview \
+  src/extra/widgets/win
+
+LVGL_SOURCES := $(foreach d,$(LVGL_DIRS),$(wildcard $(LVGL_DIR)/$(d)/*.c))
+
+# FreeRTOS V11.1.0 kernel lives in OpenLib/FreeRTOS (heap_4.c is used).
+FREERTOS_DIR := OpenLib/FreeRTOS/src
+FREERTOS_SOURCES := \
+  $(FREERTOS_DIR)/tasks.c \
+  $(FREERTOS_DIR)/queue.c \
+  $(FREERTOS_DIR)/list.c \
+  $(FREERTOS_DIR)/timers.c \
+  $(FREERTOS_DIR)/event_groups.c \
+  $(FREERTOS_DIR)/stream_buffer.c \
+  $(FREERTOS_DIR)/port.c \
+  $(FREERTOS_DIR)/heap_4.c
+
+C_SOURCES += \
+  $(wildcard BSP/Src/*.c) \
+  $(wildcard Drivers/Emm42/src/*.c) \
+  $(wildcard Drivers/HWT101/src/*.c) \
+  $(FREERTOS_SOURCES) \
+  $(LVGL_SOURCES) \
+  $(FATFS_DIR)/ff.c \
+  $(FATFS_DIR)/ffunicode.c \
+  $(LETTERSHELL_DIR)/shell.c \
+  $(LETTERSHELL_DIR)/shell_ext.c \
+  $(LETTERSHELL_DIR)/shell_companion.c \
+  $(LETTERSHELL_DIR)/shell_cmd_list.c
+
+C_INCLUDES += \
+  -IBSP/Inc \
+  -IDrivers/Emm42/inc \
+  -IDrivers/HWT101/inc \
+  -IOpenLib/FreeRTOS/include \
+  -I$(LVGL_DIR) \
+  -I$(FATFS_DIR) \
+  -I$(LETTERSHELL_DIR)
+
+C_DEFS += -DLV_CONF_INCLUDE_SIMPLE
+
+# letter-shell's float parser type-puns through a pointer; disable strict
+# aliasing so -O2 cannot turn that into an unexpected result.
+CFLAGS += -fno-strict-aliasing

@@ -1,0 +1,211 @@
+# Mangguo 固件集成说明
+
+工程仍由 STM32CubeMX 6.5.0 / FW_F4 V1.27.1 生成，外设由 `Mangguo.ioc` 配置；
+FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（FreeRTOS 在 `OpenLib/FreeRTOS`，
+其余库也在工程内 `OpenLib/`），不再依赖外部 `D:\micor_process_prj\OpenLib`。
+
+## 已完成
+
+| 项目 | 实现 |
+| --- | --- |
+| FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
+| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S）× LVGL 8.3，SPI1 半双工发送，DMA2 Stream5 |
+| SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
+| Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
+| 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
+| Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu`，用于台架联调 |
+
+### 引脚映射
+
+| 功能 | 引脚 |
+| --- | --- |
+| LCD CS | PA4（低有效） |
+| LCD DC / BL | PD3（DC 同时驱动 LEDA 的 N-MOS 栅极，低=命令/背光关，高=数据/背光开） |
+| LCD RST | PD4（低有效） |
+| LCD SCK / MOSI | PA5 / PA7（SPI1，PA6 不再作为 MISO，配置为普通输入） |
+| SDIO | PC8..PC12(D0..D3,CK)、PD2(CMD) |
+| SD CD | PA15，上拉输入，插入时低电平 |
+| 调试串口 | PA9(TX)/PA10(RX)，USART1 |
+| SWD | PA13/PA14（保留） |
+
+> PD3 与背光 MOS 共用是硬件连接决定的。发送命令字节时 PD3 会短暂拉低，理论上会有极短背光断点；如果实机可见闪烁，需要把背光改到独立 GPIO 并修改 `Board_Lcd.c` 的 `Board_Lcd_Dc()`/控制逻辑。
+
+## 代码结构
+
+- `BSP/Src/Board_Init.c`：最早的板级引脚初始化（在 CubeMX 外设初始化之前，包含 PA15）。
+- `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制。
+- `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新。
+- `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
+- `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
+- `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
+- `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
+- `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 解析器）。
+- `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
+- `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
+- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / LVGL / Shell 三个任务；CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
+- `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
+
+## FreeRTOS / 时基
+
+- `configTICK_RATE_HZ=1000`，heap_4 的 40KB `ucHeap` 位于 `.ccmram`（定义在 `BSP/Src/FreeRTOS_Heap.c`），主 SRAM 留给 LVGL 静态堆和 DMA 缓冲。
+- FreeRTOS 拥有 `SVC_Handler/PendSV_Handler/SysTick_Handler`；`Core/Src/stm32f4xx_it.c` 中这三个弱桩已删除。
+- HAL 时基使用 TIM6（CubeMX 的 `VP_SYS_VS_tim6`），优先级 4（高于所有会调用 HAL 超时循环的 DMA/SDIO/SPI ISR，避免 ISR 中 HAL_GetTick 不前进）。
+- HAL 时基中断只执行 `HAL_IncTick()`，不调用任何 FreeRTOS API，因此优先级 4 高于 `configMAX_SYSCALL_INTERRUPT_PRIORITY=5` 是安全的。
+- 所有会调用 `FromISR` API 的外设中断优先级为 6（数值 >= 5）。
+
+## 屏幕 / LVGL
+
+- SPI1 在 CubeMX 中设置为 **Half-Duplex Master（Simplex_Bidirectional_Master）**，42MHz。
+  必须使用 1-line 模式：2-line 发送时 MISO 悬空会导致 OVR 高频中断，CPU 开销会很大。
+- LVGL 使用 16-bit RGB565（`LV_COLOR_16_SWAP=1`），两个 80×20 像素 draw buffer；
+  `flush_cb` 通过 DMA 启动像素传输，DMA 完成后在 ISR 中调用 `lv_disp_flush_ready()`。
+- 面板竖屏 80×160，`MADCTL=0xC8`，X/Y 偏移 26/1，与 0.96" ST7735 参考序列一致。
+- 初始化序列中的 `0x21` 为反显，符合该常黑面板；如果颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
+- 画完一帧之外，UI 定时器每 500ms 更新 SD 状态和 FreeRTOS 剩余 heap。
+- LVGL tick 使用 FreeRTOS tick：`LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。
+
+## SD / FatFs
+
+- FatFs 源码来自 `https://github.com/STMicroelectronics/stm32-mw-fatfs`，已复制到工程内 `OpenLib/FatFs`（R0.16）。
+- `ffconf.h`：LFN=2（线程安全情况下不能用 LFN=1 的静态缓冲）、`FF_FS_REENTRANT=1`、512B 扇区、无 RTC、无 exFAT。
+- FreeRTOS 互斥量通过 `ff_mutex_*` 提供，因此 Shell 命令和以后其他任务访问 FatFs 是串行化的。
+- `disk_read/disk_write` 每次用一块 512B 对齐的 SRAM 缓冲做 DMA；两块缓冲乒乓使用：
+  - 读：当前块 DMA 完成后立刻启动下一块，同时 CPU 拷贝当前块到 FatFs 目标；
+  - 写：当前块 DMA 期间 CPU 准备下一块，DMA 完成后等待卡回到 transfer 状态再发下一块。
+  - 这是块级乒乓 + CPU memcpy 重叠；F4 的 SDIO HAL 单 DMA 流不支持硬件 DBM 双缓冲，没有假称硬件双缓冲。
+- 上电没插卡不会卡死；启动时挂载失败后，在 Shell 输入 `sdmount` 重挂载。
+- 工程内 `OpenLib/FatFs` 保持上游源码未改；配置和 diskio 都在工程 BSP 内。
+- 当前未启用 exFAT（`FF_FS_EXFAT=0`），SD 卡需为 FAT16/FAT32；如需 exFAT 在 `BSP/Inc/ffconf.h` 打开并重新评估 flash/RAM。
+
+## LetterShell / 串口
+
+- 默认 115200 8N1，`Shell` 使用 512B 输入缓冲。
+- RX 每字节中断放入 StreamBuffer；TX 通过 USART1 DMA 发送，并用静态 SRAM 缓冲分块，避免 CCMRAM 任务栈被 DMA 访问。
+- 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`ls [path]`、`cd <path>`、`heap`，
+  以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
+- `sdtest` 会在 SD 根目录写 `0:/sdtest.txt` 并校验读回，是硬件验证命令。
+- 本工程所有 `argc/argv` 风格命令必须用 `SHELL_TYPE_CMD_MAIN`；`SHELL_TYPE_CMD_FUNC`
+  是给「按类型解析参数」的 C 函数用的。之前 `ls/cd` 用了 FUNC，带参数时会把字符串
+  当整数解析，已一并改正。
+
+## Shell 测试指令（Board_ShellTest.c）
+
+台架调试命令集中在一个文件里，正式业务不要依赖这些命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `motor init <id>` | 在 CAN1 上注册一个 Emm42（id 1..255），最多 4 个 |
+| `motor list` | 列出已注册电机 |
+| `motor status <id>` | 打印快照：使能/位置/转速/状态/电压/电流/编码器/版本/错误计数 |
+| `motor enable <id> <0\|1>` | 使能/释放 |
+| `motor speed <id> <rpm> [acc]` | 速度模式；rpm 为负表示 CCW，`acc=0` 不曲线加减速 |
+| `motor pos <id> <pulses> [abs\|rel] [rpm] [acc]` | 位置模式，默认 rel、600rpm、acc=10；pulses 为负表示 CCW |
+| `motor stop <id>` / `clear <id>` / `zero <id> [save]` | 立即停止 / 位置清零 / 设单圈零点 |
+| `motor home <id> <0-3>` / `aborthome <id>` / `cal <id>` / `release <id>` | 回零 / 退出回零 / 编码器校准 / 解除堵转保护 |
+| `motor query <id>` | 连发 8 条读取命令，等 50ms 后打印快照 |
+| `motor raw <id> <hex...>` | 发原始命令（含功能码与校验字节，不含地址） |
+| `can` | 打印 CAN1 启动状态、ESR、TEC/REC/LEC/BOFF |
+| `imu test` | 用已知帧（+90°、+1000dps）自测解析器 |
+| `imu decode <11 hex>` | 喂一帧原始数据并打印解析结果 |
+| `imu status` | 打印最近一次 yaw/omega 和帧计数 |
+
+示例：
+
+```text
+motor init 1
+motor enable 1 1
+motor speed 1 300 10
+motor pos 1 32000 rel 600 10
+motor query 1
+```
+
+注意：`imu test/decode` 只验证解析算法，不代替真实串口；HWT101 还没绑定 USART。
+
+## 第三方库位置（全部在工程内）
+
+- `OpenLib/FatFs`：来自 `https://github.com/STMicroelectronics/stm32-mw-fatfs`（R0.16），完整复制（已去掉 `.git`），未修改源码。
+- `OpenLib/lvgl-release-v8.3`：LVGL 8.3.11，复制了 `src/`、`lvgl.h`、`lv_conf_template.h`、`LICENCE.txt`、`README.md`；
+  未复制 `demos/`、`examples/`、`tests/`、`docs/`、`scripts/` 等构建不使用的内容。配置在工程 `BSP/Inc/lv_conf.h`。
+- `OpenLib/letter-shell`：完整复制（已去掉 `.git`）；只在其 `src/shell_ext.h` 增加 `#include <stddef.h>`，
+  修复 GCC 编译找不到 `size_t` 的问题。
+- `OpenLib/FreeRTOS`：FreeRTOS V11.1.0 内核源码（原 `BSP/rtos` 迁移而来），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap 数组在 `BSP/Src/FreeRTOS_Heap.c`。
+
+## 电机 / 陀螺仪驱动库（Drivers）
+
+- `Drivers/Emm42`：从共享库 `OpenLib\驱动\Emm42` 复制的新库。旧的 `can.c/h` 缺陷已
+  修正，命令扩展为启停、速度/位置、同步、回零、校准、清位置、解除堵转以及状态/
+  电压/电流/编码器/脉冲读取等（详见库内 README）。旧的 0xFB（Emm57）接口不再包含。
+- `Drivers/HWT101`：从共享库 `OpenLib\驱动\HWT101` 复制的纯解析库；不占用 HAL_UART
+  回调。USART1 已给 LetterShell，HWT101 暂未绑定串口（等你确定接 USART2 还是 USART3）。
+- 工程启动时 `App_Init()` 创建 `App_CanRxTask`、注册 `emm42_motor_set_rx_notify()` 并调用
+  `Board_Can1_Start()`：CAN1 配置为 1Mbps（沿用旧驱动代码），pass-all 过滤器放 FIFO0，
+  并打开 CAN1_RX0 中断。`HAL_CAN_RxFifo0MsgPendingCallback` 只调用
+  `emm42_motor_can_rx_isr()` 入队；`App_CanRxTask` 收到任务通知后调用
+  `emm42_motor_process_rx()` 解析状态。其它任务用 `emm42_motor_get_snapshot()` 取副本。
+  目前只启动总线，还没有注册具体电机 ID，以免在不知道地址时误发指令；
+  板级/控制代码里调用 `emm42_motor_init()` 即可注册。
+- CAN1 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能（旧驱动一致）。
+  CAN2 保持 `.ioc` 原配置且未启动。
+- `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
+  `Drivers/Emm42/src`、`Drivers/HWT101/src` 加入构建。
+
+## 构建
+
+在装了 `arm-none-eabi-gcc` 的环境（例如 Git Bash/CLion 自带 mingw32-make）执行：
+
+```sh
+make -j8
+```
+
+已实测本机的 `C:\Program Files\JetBrains\CLion 2024.2.3\bin\mingw\bin\mingw32-make.exe`
+可以完成干净构建。产物在 `build/`：
+
+- `build/Mangguo.elf`
+- `build/Mangguo.hex`
+- `build/Mangguo.bin`
+
+当前构建结果（`arm-none-eabi-size`）：text 267704、data 41240、bss 47456，
+CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的 strict-aliasing 告警已用
+`-fno-strict-aliasing` 处理，当前干净构建无告警。
+
+## CubeMX 重新生成后的检查清单
+
+`.ioc` 已包含：PA4/PD3/PD4/PA15、SPI1 half-duplex、SPI1_TX/SDIO_RX/SDIO_TX/USART1_TX DMA、
+对应 NVIC、TIM6 时基、CAN1 1Mbps 和 CAN1_RX0 NVIC。重新生成前先确认以下手工点仍然保留：
+
+1. `Core/Src/stm32f4xx_it.c`
+   - 删除 CubeMX 重新生成的 `SVC_Handler`、`PendSV_Handler`、`SysTick_Handler`（FreeRTOS 接管）。
+   - `TIM6_DAC_IRQHandler` 中必须有 `HAL_TIM_IRQHandler(&htim6);`（CubeMX 6.5 生成的是空函数体）。
+2. `Core/Src/sdio.c`
+   - `HAL_SD_Init` / `HAL_SD_ConfigWideBusOperation` 失败时改为 `return`，不要 `Error_Handler()`；
+     没插卡时不能死机。PA15 卡检测在 `USER CODE BEGIN SDIO_Init 0` 中，CubeMX 会保留。
+3. `Core/Src/main.c`
+   - USER CODE 2 中保留 `App_Init(); vTaskStartScheduler();`；SysInit 中保留 `Board_EarlyInit();`。
+   - 如果 CubeMX 把 `MX_DMA_Init()` 排到 SDIO 初始化之后，`Board_EarlyInit()` 已提前打开 DMA2 时钟；
+     但保持 `MX_DMA_Init()` 在外设初始化之前更清晰。
+4. `STM32F407VETx_FLASH.ld`
+   - 保留 `.shell_command` 输出段以及 `_shell_command_start/_shell_command_end`，否则 LetterShell
+     找不到 `SHELL_EXPORT_CMD` 命令。
+5. `Makefile`
+   - 保留 `OPT = -O2` 和 `include Makefile.extra`。`Makefile.extra` 负责工程内 `OpenLib`/BSP/`Drivers` 用户驱动源文件列表。
+6. CAN1
+   - 保持 `.ioc` 中 CAN1 1Mbps、ABOM/NART 使能、CAN1_RX0 NVIC 使能；重新生成后确认
+     `Core/Src/stm32f4xx_it.c` 里的 `CAN1_RX0_IRQHandler` 调用了 `HAL_CAN_IRQHandler(&hcan1)`。
+7. 不要在 CubeMX 中把 PA5/PA7 改回 `Full_Duplex_Master`，否则 SPI1 会回到 2-line 并产生 OVR 抖动。
+7. CubeMX 重写生成的 C 文件时曾破坏 USER CODE 中的中文 UTF-8 注释；`Core/` 下的用户注释已改为 ASCII，
+   后续新增用户代码建议在 `BSP/` 中写中文注释。
+
+## 硬件验证注意
+
+本机没有板子，仅完成了完整编译、目标文件检查和链接。上板后建议按顺序验证：
+
+1. 上电看串口是否输出 `CAN1 start OK` 和 FatFs 挂载信息，输入 `help` / `sdinfo`；
+2. 电机：先 `motor init <地址>`，再 `motor enable <id> 1`、`motor speed <id> 100` 看是否转动，
+   `motor query <id>` 检查电压/电流/位置回传；`can` 看 TEC/REC 是否正常；
+3. 陀螺仪：`imu test` 验证解析器输出 +90°/1000dps；接好串口后用 `imu decode` 试真实帧；
+4. 插入卡后 `sdmount`、`sdinfo`、`sdtest`；
+5. 看屏幕是否出现 Mangguo UI；
+6. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S
+   以及 PD3 的 DC/背光共用是否真的按硬件连接；
+7. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。
