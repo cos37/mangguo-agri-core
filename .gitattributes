@@ -1,0 +1,9 @@
+* text=auto
+
+# Keep shell scripts and Makefiles LF even on Windows (core.autocrlf=true),
+# otherwise the shebang / recipe parsing breaks.
+*.sh text eol=lf
+Makefile text eol=lf
+Makefile.extra text eol=lf
+*.mk text eol=lf
+*.ld text eol=lf
