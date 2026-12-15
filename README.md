@@ -61,6 +61,7 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 ├─ Mangguo.ioc            # CubeMX 工程文件
 ├─ Makefile               # CubeMX 生成 + Makefile.extra 扩展
 ├─ Makefile.extra         # BSP / OpenLib / Drivers 源文件与头文件路径
+├─ flash.sh               # OpenOCD 一键编译 + 烧录
 └─ STM32F407VETx_FLASH.ld # 链接脚本（含 LetterShell 命令段）
 ```
 
@@ -109,11 +110,36 @@ make -j8
 
 ### 烧录
 
+推荐使用仓库自带的 OpenOCD 脚本，会自动增量编译、下载、校验并复位：
+
+```sh
+./flash.sh                 # Git Bash / Linux / macOS
+bash flash.sh              # Windows PowerShell / CMD
+```
+
+默认使用 ST-Link；DAP-Link / CMSIS-DAP 用：
+
+```sh
+./flash.sh -i cmsis-dap
+```
+
+常用选项：
+
+```sh
+./flash.sh --no-build      # 只烧录现有 ELF，不编译
+./flash.sh --dry-run       # 只打印 OpenOCD 命令
+./flash.sh -f other.elf    # 指定固件
+./flash.sh --help          # 全部选项
+```
+
+脚本会自动查找 `openocd`（支持 `OPENOCD=/path/to/openocd` 覆盖）、
+`make`/`mingw32-make` 和 OpenOCD scripts 目录。需要 OpenOCD 0.12 或更新版本。
+
+也可以直接使用 STM32CubeProgrammer：
+
 ```sh
 STM32_Programmer_CLI -c port=SWD -w build/Mangguo.hex -v -rst
 ```
-
-也可以使用 ST-Link、DAP-Link 或 OpenOCD，按自己的工具链选择。
 
 ### CubeMX 重新生成
 
