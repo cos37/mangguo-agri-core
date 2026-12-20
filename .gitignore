@@ -28,3 +28,7 @@ Drivers/CMSIS/docs/
 # Vendor manual is copyrighted; keep it local only
 Drivers/Emm42/docs/*
 !Drivers/Emm42/docs/README.md
+
+# CubeMX generation scratch files
+MXTmpFiles/
+*_save

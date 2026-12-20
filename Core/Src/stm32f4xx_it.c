@@ -59,6 +59,7 @@ extern CAN_HandleTypeDef hcan1;
 extern DMA_HandleTypeDef hdma_sdio_rx;
 extern DMA_HandleTypeDef hdma_sdio_tx;
 extern SD_HandleTypeDef hsd;
+extern DMA_HandleTypeDef hdma_spi1_tx;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 extern UART_HandleTypeDef huart1;
 extern TIM_HandleTypeDef htim6;
@@ -145,7 +146,9 @@ void UsageFault_Handler(void)
   }
 }
 
-/* SVC_Handler is provided by the FreeRTOS CM4F port (see FreeRTOSConfig.h). */
+/* SVC_Handler is provided by the FreeRTOS CM4F port (see FreeRTOSConfig.h).
+ * Do not let CubeMX regenerate a weak stub here: it would collide with
+ * vPortSVCHandler. Keep this section removed after every code generation. */
 
 /**
   * @brief This function handles Debug monitor.
@@ -161,7 +164,9 @@ void DebugMon_Handler(void)
 }
 
 /* PendSV_Handler and SysTick_Handler are provided by the FreeRTOS CM4F port
- * via vPortSVCHandler/xPortPendSVHandler/xPortSysTickHandler in FreeRTOSConfig.h. */
+ * via xPortPendSVHandler/xPortSysTickHandler in FreeRTOSConfig.h. Do not let
+ * CubeMX regenerate weak stubs here. Keep this section removed after every
+ * code generation. */
 
 /******************************************************************************/
 /* STM32F4xx Peripheral Interrupt Handlers                                    */
@@ -218,9 +223,11 @@ void SDIO_IRQHandler(void)
 void TIM6_DAC_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM6_DAC_IRQn 0 */
-
-  /* USER CODE END TIM6_DAC_IRQn 0 */
+  // HAL time base: CubeMX 6.5 leaves this handler empty, so call the HAL
+  // dispatcher from the USER CODE block (preserved across regeneration) to
+  // keep HAL_IncTick() running. See BSP/README.md checklist.
   HAL_TIM_IRQHandler(&htim6);
+  /* USER CODE END TIM6_DAC_IRQn 0 */
   /* USER CODE BEGIN TIM6_DAC_IRQn 1 */
 
   /* USER CODE END TIM6_DAC_IRQn 1 */
@@ -238,6 +245,20 @@ void DMA2_Stream3_IRQHandler(void)
   /* USER CODE BEGIN DMA2_Stream3_IRQn 1 */
 
   /* USER CODE END DMA2_Stream3_IRQn 1 */
+}
+
+/**
+  * @brief This function handles DMA2 stream5 global interrupt.
+  */
+void DMA2_Stream5_IRQHandler(void)
+{
+  /* USER CODE BEGIN DMA2_Stream5_IRQn 0 */
+
+  /* USER CODE END DMA2_Stream5_IRQn 0 */
+  HAL_DMA_IRQHandler(&hdma_spi1_tx);
+  /* USER CODE BEGIN DMA2_Stream5_IRQn 1 */
+
+  /* USER CODE END DMA2_Stream5_IRQn 1 */
 }
 
 /**

@@ -57,14 +57,32 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define LED2_Pin GPIO_PIN_13
+#define LED2_GPIO_Port GPIOC
+#define KEY1_Pin GPIO_PIN_0
+#define KEY1_GPIO_Port GPIOC
+#define KEY2_Pin GPIO_PIN_1
+#define KEY2_GPIO_Port GPIOC
+#define KEY3_Pin GPIO_PIN_2
+#define KEY3_GPIO_Port GPIOC
 #define LCD_CS_Pin GPIO_PIN_4
 #define LCD_CS_GPIO_Port GPIOA
+#define LCD_BL_Pin GPIO_PIN_6
+#define LCD_BL_GPIO_Port GPIOA
+#define LCD_DC_Pin GPIO_PIN_4
+#define LCD_DC_GPIO_Port GPIOC
+#define LCD_RST_Pin GPIO_PIN_5
+#define LCD_RST_GPIO_Port GPIOC
 #define SD_CD_Pin GPIO_PIN_15
 #define SD_CD_GPIO_Port GPIOA
-#define LCD_DC_BL_Pin GPIO_PIN_3
-#define LCD_DC_BL_GPIO_Port GPIOD
-#define LCD_RST_Pin GPIO_PIN_4
-#define LCD_RST_GPIO_Port GPIOD
+#define LOAD_CN7_Pin GPIO_PIN_8
+#define LOAD_CN7_GPIO_Port GPIOB
+#define LOAD_CN8_Pin GPIO_PIN_9
+#define LOAD_CN8_GPIO_Port GPIOB
+#define LOAD_CN6_Pin GPIO_PIN_0
+#define LOAD_CN6_GPIO_Port GPIOE
+#define LOAD_CN5_Pin GPIO_PIN_1
+#define LOAD_CN5_GPIO_Port GPIOE
 /* USER CODE BEGIN Private defines */
 
 /* USER CODE END Private defines */

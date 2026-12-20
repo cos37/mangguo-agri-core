@@ -106,6 +106,9 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART1_UART_Init();
   MX_SPI1_Init();
+  MX_UART4_Init();
+  MX_USART6_UART_Init();
+  MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
   App_Init();
   vTaskStartScheduler();

@@ -1,6 +1,8 @@
 # Mangguo 固件集成说明
 
 工程仍由 STM32CubeMX 6.5.0 / FW_F4 V1.27.1 生成，外设由 `Mangguo.ioc` 配置；
+当前硬件（核心板 + 底板）引脚以 [Docs/HardwarePinout.md](../Docs/HardwarePinout.md) 为准，
+2026-12-21 的引脚同步过程与手工补丁见 [Docs/CubeMX_Sync_2026-12-21.md](../Docs/CubeMX_Sync_2026-12-21.md)。
 FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（FreeRTOS 在 `OpenLib/FreeRTOS`，
 其余库也在工程内 `OpenLib/`），不再依赖工程外的共享库目录。
 
@@ -20,15 +22,26 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 功能 | 引脚 |
 | --- | --- |
 | LCD CS | PA4（低有效） |
-| LCD DC / BL | PD3（DC 同时驱动 LEDA 的 N-MOS 栅极，低=命令/背光关，高=数据/背光开） |
-| LCD RST | PD4（低有效） |
-| LCD SCK / MOSI | PA5 / PA7（SPI1，PA6 不再作为 MISO，配置为普通输入） |
+| LCD DC | PC4（命令/数据选择，独立于背光） |
+| LCD RST | PC5（低有效） |
+| LCD 背光 | PA6（低边 MOS 栅极，高 = 背光开） |
+| LCD SCK / MOSI | PA5 / PA7（SPI1 1-line；PA6 不再作为 MISO） |
 | SDIO | PC8..PC12(D0..D3,CK)、PD2(CMD) |
 | SD CD | PA15，上拉输入，插入时低电平 |
 | 调试串口 | PA9(TX)/PA10(RX)，USART1 |
+| HWT101 | PA2(TX)/PA3(RX)，USART2（驱动库未绑定串口任务） |
+| 扩展串口 | PD8/PD9=USART3、PA0/PA1=UART4、PC6/PC7=USART6 |
+| CAN1 | PD1(TX)/PD0(RX)，经底板 U10 → CN3 |
+| CAN2 | PB13(TX)/PB12(RX)，经底板 U11 → CN4（未启动） |
+| 舵机 | PE9/PE11/PE13/PE14 = TIM1 CH1~CH4（底板 J1~J4） |
+| 按键/LED | PC0/PC1/PC2 = KEY1~KEY3（上拉、低有效）；PC13 = LED2（高 = 亮） |
+| 12V 低边开关 | PE1/PE0/PB8/PB9 = CN5/CN6/CN7/CN8（高 = 通，上电默认关） |
 | SWD | PA13/PA14（保留） |
 
-> PD3 与背光 MOS 共用是硬件连接决定的。发送命令字节时 PD3 会短暂拉低，理论上会有极短背光断点；如果实机可见闪烁，需要把背光改到独立 GPIO 并修改 `Board_Lcd.c` 的 `Board_Lcd_Dc()`/控制逻辑。
+> 旧板的 PD3（DC+背光共用）和 PD4（RST）在新板上不再使用：新核心板把 DC、RST、背光拆成
+> PC4、PC5、PA6 三个独立 GPIO，`Board_Lcd.c` 已按新引脚拆分 `Board_Lcd_Dc()` 与
+> `Board_Lcd_SetBacklight()`。底板 H4/H5/H6 三个 6P TOF 候选口的 INT/SHUT（PE8/PE7、PB1/PB2、
+> PB0/PE10）实际插哪个尚未确认，固件暂不配置这些 GPIO。
 
 ## 代码结构
 
@@ -137,7 +150,8 @@ motor query 1
   修正，命令扩展为启停、速度/位置、同步、回零、校准、清位置、解除堵转以及状态/
   电压/电流/编码器/脉冲读取等（详见库内 README）。旧的 0xFB（Emm57）接口不再包含。
 - `Drivers/HWT101`：从共享库 `OpenLib\驱动\HWT101` 复制的纯解析库；不占用 HAL_UART
-  回调。USART1 已给 LetterShell，HWT101 暂未绑定串口（等你确定接 USART2 还是 USART3）。
+  回调。新板 HWT101 接在 **USART2（PA2/PA3）**，但解析库尚未绑定到串口接收任务
+  （USART1 已给 LetterShell；下一步在阶段 2 接入 USART2 RX 中断/DMA 与解析任务）。
 - 工程启动时 `App_Init()` 创建 `App_CanRxTask`、注册 `emm42_motor_set_rx_notify()` 并调用
   `Board_Can1_Start()`：CAN1 配置为 1Mbps（沿用旧驱动代码），pass-all 过滤器放 FIFO0，
   并打开 CAN1_RX0 中断。`HAL_CAN_RxFifo0MsgPendingCallback` 只调用
@@ -145,8 +159,9 @@ motor query 1
   `emm42_motor_process_rx()` 解析状态。其它任务用 `emm42_motor_get_snapshot()` 取副本。
   目前只启动总线，还没有注册具体电机 ID，以免在不知道地址时误发指令；
   板级/控制代码里调用 `emm42_motor_init()` 即可注册。
-- CAN1 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能（旧驱动一致）。
-  CAN2 保持 `.ioc` 原配置且未启动。
+- CAN1 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能（旧驱动一致）；
+  新板引脚为 **PD0(RX)/PD1(TX)**（旧配置的 PA12 已删除）。CAN2 为 PB12/PB13，保持
+  `.ioc` 配置但未启动。
 - `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
   `Drivers/Emm42/src`、`Drivers/HWT101/src` 加入构建。
 
@@ -165,18 +180,46 @@ make -j8
 - `build/Mangguo.hex`
 - `build/Mangguo.bin`
 
-当前构建结果（`arm-none-eabi-size`）：text 267704、data 41240、bss 47456，
-CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的 strict-aliasing 告警已用
-`-fno-strict-aliasing` 处理，当前干净构建无告警。
+当前构建结果（`arm-none-eabi-size`，2026-12-21 新板引脚同步 + SPI1_TX DMA 后）：
+text 268696、data 41240、bss 47760，CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的
+strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
 
 ## CubeMX 重新生成后的检查清单
 
-`.ioc` 已包含：PA4/PD3/PD4/PA15、SPI1 half-duplex、SPI1_TX/SDIO_RX/SDIO_TX/USART1_TX DMA、
-对应 NVIC、TIM6 时基、CAN1 1Mbps 和 CAN1_RX0 NVIC。重新生成前先确认以下手工点仍然保留：
+`.ioc` 已包含：PA4/PC4/PC5/PA6/PA15、SPI1 half-duplex、SPI1_TX(DMA2 Stream5)/SDIO_RX/SDIO_TX/USART1_TX DMA、
+对应 NVIC（含 DMA2_Stream5）、TIM6 时基、CAN1 1Mbps（PD0/PD1）和 CAN1_RX0 NVIC、USART1/2/3、UART4、USART6、
+I2C1/I2C2、TIM1 CH1~CH4、TIM2 32 位计数器、PC0~PC2 按键、PC13 LED、PE0/PE1/PB8/PB9 低边开关。
+
+> 2026-12-21 同步时发现原 `.ioc` 缺少 SPI1_TX DMA，而 `Board_Lcd.c` 用 `HAL_SPI_Transmit_DMA()`
+> 刷屏，缺 DMA 时 HAL 会访问空的 `hdmatx`。已补 `SPI1_TX → DMA2 Stream5 / Channel 3` 和
+> DMA2_Stream5 中断（优先级 6）；重新生成后确认 `Core/Src/spi.c` 有 `hdma_spi1_tx`、
+> `stm32f4xx_it.c` 的 `DMA2_Stream5_IRQHandler` 调用 `HAL_DMA_IRQHandler(&hdma_spi1_tx)`。
+
+### 命令行重新生成（本机验证可用）
+
+```text
+# script.txt
+generate code D:\<工程根>\Core\
+exit
+```
+
+```sh
+"C:\Program Files\STMicroelectronics\STM32Cube\STM32CubeMX\STM32CubeMX.exe" ^
+  -q -i D:\<工程根>\Mangguo.ioc -s script.txt
+```
+
+- `generate code` 的参数必须是 **`<工程根>\Core\`**。若传工程根，CubeMX 会把输出写到根目录的
+  `Src/`、`Inc/`，既不是工程的 `Core/` 布局，也可能不保留 USER CODE；详见
+  [Docs/CubeMX_Sync_2026-12-21.md](../Docs/CubeMX_Sync_2026-12-21.md)。
+- 生成后如出现 `Core/MXTmpFiles/` 或 `*_save`，直接删除（已在 `.gitignore` 忽略）。
+- 生成只改动 `Core/Src`、`Core/Inc`、`.mxproject`；`Makefile`、链接脚本、`BSP/` 不动。
+
+重新生成后先确认以下手工点仍然保留：
 
 1. `Core/Src/stm32f4xx_it.c`
    - 删除 CubeMX 重新生成的 `SVC_Handler`、`PendSV_Handler`、`SysTick_Handler`（FreeRTOS 接管）。
-   - `TIM6_DAC_IRQHandler` 中必须有 `HAL_TIM_IRQHandler(&htim6);`（CubeMX 6.5 生成的是空函数体）。
+   - `TIM6_DAC_IRQHandler` 中必须有 `HAL_TIM_IRQHandler(&htim6);`（CubeMX 6.5 生成的是空函数体）；
+     本工程把它放在 `USER CODE BEGIN TIM6_DAC_IRQn 0` 内，CubeMX 重新生成时会保留。
 2. `Core/Src/sdio.c`
    - `HAL_SD_Init` / `HAL_SD_ConfigWideBusOperation` 失败时改为 `return`，不要 `Error_Handler()`；
      没插卡时不能死机。PA15 卡检测在 `USER CODE BEGIN SDIO_Init 0` 中，CubeMX 会保留。
@@ -190,10 +233,17 @@ CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的 strict-aliasing 告警�
 5. `Makefile`
    - 保留 `OPT = -O2` 和 `include Makefile.extra`。`Makefile.extra` 负责工程内 `OpenLib`/BSP/`Drivers` 用户驱动源文件列表。
 6. CAN1
-   - 保持 `.ioc` 中 CAN1 1Mbps、ABOM/NART 使能、CAN1_RX0 NVIC 使能；重新生成后确认
-     `Core/Src/stm32f4xx_it.c` 里的 `CAN1_RX0_IRQHandler` 调用了 `HAL_CAN_IRQHandler(&hcan1)`。
-7. 不要在 CubeMX 中把 PA5/PA7 改回 `Full_Duplex_Master`，否则 SPI1 会回到 2-line 并产生 OVR 抖动。
-7. CubeMX 重写生成的 C 文件时曾破坏 USER CODE 中的中文 UTF-8 注释；`Core/` 下的用户注释已改为 ASCII，
+   - 保持 `.ioc` 中 CAN1 1Mbps、ABOM/NART 使能、CAN1_RX0 NVIC 使能；引脚必须是 **PD0(RX)/PD1(TX)**，
+     不要回到 PA12。重新生成后确认 `Core/Src/can.c` 的 CAN1 GPIO 是 `GPIOD, GPIO_PIN_0|GPIO_PIN_1`，
+     且 `Core/Src/stm32f4xx_it.c` 里的 `CAN1_RX0_IRQHandler` 调用了 `HAL_CAN_IRQHandler(&hcan1)`。
+7. SPI1 / LCD
+   - 不要把 PA5/PA7 改回 `Full_Duplex_Master`，否则 SPI1 会回到 2-line 并产生 OVR 抖动。
+   - 保持 PC4=LCD_DC、PC5=LCD_RST、PA6=LCD_BL、PA4=LCD_CS，`Core/Inc/main.h` 应生成
+     `LCD_DC_*`、`LCD_RST_*`、`LCD_BL_*`、`LCD_CS_*` 宏（`BSP/Src/Board_Lcd.c` 直接使用）。
+8. TOF 候选口
+   - PB0/PB1/PB2/PE7/PE8/PE10 暂不配置（H4/H5/H6 哪个插 TOF 未确认）；确认后再按
+     `Docs/HardwarePinout.md` 3.7 节把对应 INT 配成输入、SHUT 配成输出。不要重新把 PB0 配成输出。
+9. CubeMX 重写生成的 C 文件时曾破坏 USER CODE 中的中文 UTF-8 注释；`Core/` 下的用户注释已改为 ASCII，
    后续新增用户代码建议在 `BSP/` 中写中文注释。
 
 ## 硬件验证注意
@@ -205,7 +255,8 @@ CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的 strict-aliasing 告警�
    `motor query <id>` 检查电压/电流/位置回传；`can` 看 TEC/REC 是否正常；
 3. 陀螺仪：`imu test` 验证解析器输出 +90°/1000dps；接好串口后用 `imu decode` 试真实帧；
 4. 插入卡后 `sdmount`、`sdinfo`、`sdtest`；
-5. 看屏幕是否出现 Mangguo UI；
+5. 看屏幕是否出现 Mangguo UI（PA6 背光应被 `Board_Lcd_SetBacklight(1)` 拉高；PC4/PC5 接 DC/RST）；
 6. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S
-   以及 PD3 的 DC/背光共用是否真的按硬件连接；
-7. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。
+   以及 PC4/PC5/PA6 是否与原理图一致；
+7. CAN1 实车联调前先确认总线引脚是 PD1(TX)/PD0(RX)，再用 `can` 看 TEC/REC 是否正常；
+8. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。

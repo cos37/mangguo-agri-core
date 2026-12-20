@@ -1,0 +1,291 @@
+# AGENTS.md — Mangguo AgriCore 长任务上下文
+
+> **给后续 AI 会话：开始任何工作前先读完本文件。** 本文件是本项目的跨会话唯一事实来源，
+> 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
+> 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
+
+- 最后更新：2026-12-21（Asia/Shanghai）
+- 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
+- Git 分支：`main`，跟踪 `origin/main`
+- 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
+
+## 1. 项目概况
+
+**芒果农芯 Mangguo AgriCore**：STM32F407VET6 智慧农装控制主板固件，参加
+「第十二届国际大学生智能农业装备创新大赛」B 类「芒果疏果机器人竞技」。当前固件 v0.1.0，
+处于 bring-up 阶段，主控已集成 FreeRTOS + LVGL + SDIO/FatFs + LetterShell +
+Emm42 步进驱动 + HWT101 解析库。
+
+- 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)
+- 硬件/软件结构、任务划分见上述 README；修改代码前务必读 [BSP/README.md](BSP/README.md) 的
+  「CubeMX 重新生成后的检查清单」。
+
+## 2. 用户定义的长期目标（三个阶段）
+
+### 阶段 1：低 CPU 占用的 microSD 日志 + LVGL 显示
+
+- 在 microSD 上用 **双 DMA + FatFs** 实现日志读写。
+- 日志读写的 CPU 占用要**低于串口传输**。
+- LVGL 屏幕要求显示**数据**和 **logo**。
+
+### 阶段 2：定位与运动控制
+
+- 定位：**麦克纳姆轮轮式里程计 + 单光流计 + HWT101 陀螺仪** 做 EKF 融合，
+  目标精度 **cm 级**；**上地毯（软路面）不能丢失定位**。
+- 控制：**LQR** 控制车体速度 `vx`、`vy`、`w`（角速度）和航向角 `yaw`；
+  **速度较高时仍要保持精度和控制能力**。
+
+### 阶段 3：梳果执行与预测
+
+- 梳果结构类似**割草机线绳**（打草绳）结构：伸出机械臂，电机带动绳子旋转把果实梳下来
+  （比赛只要求把芒果取下来）。
+- 实现**预测式梳果流程**：小车梳果时**不停车**，需要利用 **K230 提前预测伸臂时间**。
+- K230 由另一位队友负责，届时需要和对方写**对接文件**。
+- 必须**避免取到黄色果实**。
+
+## 3. 比赛规则硬约束
+
+来源：[附件6：B类“芒果疏果机器人竞技”比赛及评审规则.docx](附件6：B类“芒果疏果机器人竞技”比赛及评审规则.docx)
+（2026-09-10 发布）。
+
+- 场地 460 cm × 300 cm，6 条田垄（1 条长 180 cm，其余长 220 cm；垄宽 30 cm、高 12 cm），
+  垄间/垄侧通道宽 40 cm；四周 12 cm 围栏，只有一个 40 cm 出入口；场外 40 cm × 100 cm 启动区。
+- 作业模式：垄间模式要遍历所有 7 条垄沟；跨垄模式作业幅宽只允许跨一个垄背、
+  要遍历所有 6 个垄背。
+- 现场随机抽两条垄沟铺 40 cm × 300 cm 卡其色地毯（厚约 5.5 mm），模拟松软路面。
+- 每垄 2 棵 PETG 果树（高 410 mm），共 12 棵。芒果用磁铁吸在树枝上。
+- 芒果分绿色、黄色；**绿色芒果和小芒果是必须疏掉的**（各 10 分/颗），
+  黄色芒果**误疏扣 20 分/颗**，无效作业不得分不扣分。
+- 专本组：10 绿 + 24 黄；硕博组：12 绿（含 5 个黄色小果）+ 31 黄。
+- 损伤/损坏芒果 20 分/颗；损坏 3 颗及以上芒果或 1 棵及以上果树直接取消成绩。
+- 限时 5 分钟（含违章加时），从跨起跑线开始计时，到所有部位离开场地止；必须驶出场地并
+  自主停在启动区内。每队两次机会取最好成绩。全程自主，禁止遥控/电脑控制。
+- 超围栏边界或触碰围栏、垄侧算违章（10 秒/次，连续刮擦按 20 秒）；触碰垄背不加时。
+- 防抢跑：起跑命令前越线警告，抢跑两次判负。
+- 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
+
+## 4. 当前进度（2026-12-21）
+
+- [x] 用户提供三阶段目标并创建本文件。
+- [x] 已熟悉工程结构、任务模型、BSP/驱动库、构建方式（2026-12-21）。
+- [x] 已阅读比赛规则 docx 并提炼硬约束（见上）。
+- [x] 2026-12-21 已从嘉立创 EDA 工程「智慧农装」读取核心板/底板网表，产出
+  [Docs/HardwarePinout.md](Docs/HardwarePinout.md)：DDR4 260P 逐针接口、MCU 100 针全表、
+  底板端子/排母/电源与 TOF 口说明。
+- [x] 2026-12-21 已按 HardwarePinout.md 同步 `.ioc` / `Core/` / BSP：CAN1_TX=PD1、
+  LCD DC/RST/BL=PC4/PC5/PA6、PB0 输出移除、新增 KEY1~3/LED2/LOAD_CN5~8、补齐 SPI1_TX DMA；
+  详见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)。
+- [x] 工程恢复干净构建，无 warning / error（text 268696、data 41240、bss 47760）。
+- [x] 已提交一版 git（中文提交信息，见 `git log -1`）。
+- [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
+  HWT101 波特率、I2C 上拉等（见第 7 节）。
+- [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
+- [ ] 阶段 1：未开始。
+- [ ] 阶段 2：未开始。
+- [ ] 阶段 3：未开始。
+
+### 4.1 当前 git / 编译状态
+
+- `main` 最新提交：本次「新板硬件适配」提交（中文提交信息，见 `git log -1`）；此前为
+  `f0599b6 chore: keep shell scripts and makefiles on LF`。
+- 本次提交内容：`Mangguo.ioc`、`Core/`（CubeMX 重新生成 + 手工补丁）、`BSP/Src/Board_Lcd.c`、
+  `BSP/Inc/Board_Lcd.h`、`BSP/Inc/Board_Config.h`、`README.md`、`BSP/README.md`、
+  `Drivers/README.md`、`.gitignore`、`AGENTS.md`、`Docs/HardwarePinout.md`、
+  `Docs/CubeMX_Sync_2026-12-21.md`、比赛规则 docx。`Makefile` 只有 CubeMX 生成的日期行变化
+  （`OPT = -O2` 与 `include Makefile.extra` 未变）。
+- 构建：`mingw32-make -j8` 全量重建通过，**无 warning / error**；产物
+  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`：text 268696、data 41240、bss 47760。
+- 已静态验证：`Core/Src/can.c` 的 CAN1 GPIO 为 PD0/PD1；`Core/Inc/main.h` 有
+  `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
+  `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
+  `DMA2_Stream5_IRQHandler`、`hdma_spi1_tx` 已链接进来。
+- **尚未上板验证**（本机无板）；上板检查项见
+  [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 7 节。
+- 时钟：`.ioc` 的 PH0/PH1 仍是 HSE 8MHz 引脚，但 `RCC.PLLSourceVirtual` 未设置，实际 PLL 源
+  仍是 HSI（`Core/Src/main.c` 生成 `RCC_PLLSOURCE_HSI`，PLLM=8）。本次未改，待用户确认。
+- CubeMX 生成注意：`generate code` 的路径必须传 `<工程根>\Core\`（传工程根会写到根
+  `Src/`/`Inc/` 并丢失 USER CODE）；`-s` 脚本里用 `config load` 在本机报
+  `NumberFormatException`，用 `-i <ioc>` 启动；生成后要重新应用第 9 节的手工补丁。
+  详见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 4、5 节。
+
+### 4.2 待用户提供/确认
+
+- 硬件映射已由 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 给出并完成同步；剩余确认项
+  见第 7 节。
+- 上板时请优先验证：LCD 背光/显示、CAN1 PD0/PD1、SD 卡、按键/LED、TIM1 四路波形。
+
+## 5. 现有代码地图
+
+| 路径 | 作用 |
+| --- | --- |
+| [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`lvgl`(prio 2, 3072 字)、`shell`(prio 3, 2048 字) 任务；启动 CAN1 |
+| [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
+| [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
+| [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）、LVGL UI（当前 UI 为 80×160 小屏，两个 80×20 draw buffer） |
+| [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
+| [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
+| [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
+| [Drivers/Emm42](Drivers/Emm42/README.md) | Emm42 V5.0 CAN 驱动库，ISR 入队、任务解析、快照读取 |
+| [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3)，尚未绑定串口任务** |
+| [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3.11、FatFs R0.16、LetterShell |
+| [Model/KF](Model/KF/)、[Model/Lqr](Model/Lqr/) | 空目录，疑似为后续 Kalman/LQR 预留，待确认 |
+| [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
+| [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |
+
+关键配置：
+
+- `configTICK_RATE_HZ=1000`、`configTOTAL_HEAP_SIZE=40KB`（heap_4 的 `ucHeap` 在 CCMRAM，
+  [BSP/Src/FreeRTOS_Heap.c](BSP/Src/FreeRTOS_Heap.c)）。
+- DMA 不能访问 CCM；LVGL draw buffer、SD DMA 缓冲在**主 SRAM**。
+- DMA：SDIO_RX=Stream3、SDIO_TX=Stream6、SPI1_TX=Stream5（2026-12-21 补）、USART1_TX=Stream7。
+- HAL 时基 TIM6，优先级 4；调用 FreeRTOS FromISR 的外设中断优先级为 6（`configMAX_SYSCALL` 5）。
+- 构建：`Makefile` + `Makefile.extra`；工具 `arm-none-eabi-gcc 9-2020-q2-update`，
+  `C:\Program Files\JetBrains\CLion 2024.2.3\bin\mingw\bin\mingw32-make.exe`；
+  产物 `build/Mangguo.{elf,hex,bin}`；烧录 [flash.sh](flash.sh)（OpenOCD）。
+- `.github/memory/` 尚未建立；本文件同时充当项目记忆入口。
+
+### 5.1 新板硬件映射摘要（2026-12-21 网表，完整表见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md)）
+
+核心板 U3=STM32F407VET6；核心板 J1（260P DDR4 SO-DIMM 金手指）↔ 底板 CN1（260P 座），
+实际跨板 56 信号 + 7×+5V + 7×GND。
+
+| 功能 | MCU 引脚 | 去向 / 说明 |
+| --- | --- | --- |
+| USART1 | PA9 TX / PA10 RX | CH340N（USB-C）+ 核心板 H1（调试/日志；不能串口烧录，烧录用 SWD） |
+| USART2 | PA2 TX / PA3 RX | 底板 HWT101（U14） |
+| USART3 | PD8 / PD9 | 底板 CN10；底板网络改名 `TX3/RX3` |
+| UART4 | PA0 / PA1 | 底板 CN2（`TX4/RX4`） |
+| USART6 | PC6 / PC7 | 底板 CN9（`TX6/RX6`） |
+| CAN1 | PD0 RX / PD1 TX | 底板 U10 → CN3（核心板网络 `RXD1/TXD1`，不是串口） |
+| CAN2 | PB12 RX / PB13 TX | 底板 U11 → CN4（`RXD2/TXD2`） |
+| I2C1 | PB6 SCL / PB7 SDA | 底板 H4/H5/H6（3 个 6P；pin5=INT、pin6=SHUT，**实际 TOF 口待确认**） |
+| I2C2 | PB10 SCL / PB11 SDA | 底板 H1/H2/H3（3 个 4P，预留其它传感器） |
+| SPI1/LCD | PA4 CS、PA5 SCK、PA7 MOSI、PC4 DC、PC5 RST、PA6 背光 | 核心板 U5 HS096T01H13 |
+| SDIO/TF | PC8~PC11 D0~D3、PC12 CLK、PD2 CMD、PA15 CD | 核心板 SDCARD1 |
+| SWD | PA13 SWDIO / PA14 SWCLK | 核心板 H1（H1 另有 TX1/RX1、+5V、GND） |
+| TIM1 | PE9/PE11/PE13/PE14 = CH1~CH4 | 底板 J1~J4 舵机（VOUT_SERVE_5V 供电） |
+| 12V 低边开关 | CN5=PE1、CN6=PE0、CN7=PB8、CN8=PB9 | 底板 CN5~CN8；PE0/PE1 无硬件 PWM，PB8/PB9 可 TIM4 |
+| 按键/LED | PC0/PC1/PC2=KEY1~3，PC13=LED2 | 核心板 SW1~SW3、LED2；SW5=NRST |
+| TOF 6P 候选 | H4=PE8/PE7，H5=PB1/PB2，H6=PB0/PE10 | pin5=INT，pin6=SHUT（用户说明）；三个口待确认 |
+
+- **命名陷阱**：`TX1/RX1`=USART1，但 `TXD1/RXD1`=CAN1；`RXD2/TXD2`=CAN2；
+  `TX2/RX2`=USART2；`PD8/PD9` 在底板改名 `TX3/RX3`。
+- **已同步（2026-12-21）**：CAN1_TX=PD1（PA12 已移除）；LCD DC/RST/BL=PC4/PC5/PA6（BSP 已拆分）；
+  PB0 输出已移除；KEY1~3/LED2/LOAD_CN5~8 已配置；SPI1_TX DMA（Stream5/Channel 3）已补。
+  详见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)。
+- **仍待确认**：TOF 实际插哪个 6P 口；时钟 HSE/HSI；TIM1 CH2/CH3 模式与频率；HWT101 波特率；
+  I2C 上拉；CAN 收发器电平/终端。
+- **风险/待确认**：I2C1/2 无板载上拉；BOOT0=GND、SWD 在核心板 H1；HWT101 U14-8 VCC
+  在网表中未连；核心板 VBAT 浮空；TJA1050 5V 供电与 3.3V 逻辑电平需核对；Type-C 只走 CH340N。
+
+## 6. 初步技术路线（草稿，未评审，不要当作已批准设计）
+
+### 阶段 1
+
+- 现状：SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)；[Board_Sd.c](BSP/Src/Board_Sd.c) 已有 512 B
+  乒乓缓冲的块级重叠；FatFs R0.16 开启 `FF_FS_REENTRANT=1`（FreeRTOS 互斥量）。
+- 方向候选：独立低优先级日志任务；生产者写入 SRAM 环形缓冲，消费者按块
+  （每块 512 B 的整数倍，优先 multi-block）用 FatFs 落盘；控制/解析任务只做短时入队；
+  文件预分配/分文件、延迟 `f_sync`，启动/停止/掉电策略；用 DWT 周期计数器或任务运行时间
+  统计验证 CPU 占用，和 USART DMA 传输方案做定量对比。
+- 注意：STM32F4 SDIO HAL 单 DMA 流没有硬件 DBM；用户说的「双 DMA」需要确认是指
+  SDIO TX/RX 两条流、还是两块缓冲的乒乓、还是别的，避免误解需求。
+- LVGL：加入 logo 图片（需用户提供素材/尺寸/格式）和数据展示（哪类数据、刷新率）；
+  刷屏不能阻塞日志任务，也不能被 SD 写入卡住导致 UI 卡顿。
+- 待确认：日志内容/格式/速率/保留策略、SD 卡容量与文件系统、掉电安全性要求、
+  「比串口传输 CPU 占用低」的测量基线。
+
+### 阶段 2
+
+- 需要的输入（用户/硬件表）：麦克纳姆轮几何尺寸、4 个编码器接法（定时器/引脚/PPR）、
+  电机控制接口（CAN Emm42 还是 PWM/其他）、光流计型号与接口（I2C/串口/SPI、量程、
+  安装高度、坐标系）、各传感器更新率、上电零位/校准流程。
+- 已确定：**HWT101 走 USART2（PA2/PA3）**；舵机走 TIM1 CH1~CH4（PE9/PE11/PE13/PE14）；
+  CAN1=PD0/PD1、CAN2=PB12/PB13（见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md)）。
+- EKF 草稿状态（待定）：`[x, y, yaw, vx, vy]`（可能加陀螺仪零偏和轮速比例因子）；
+  量测：轮式里程计（含滑移/打滑权重）、光流（对地速度）、HWT101（yaw/omega）；
+  地毯上特征变化、打滑和光流噪声变化需要门控/自适应协方差。
+- LQR：建离散误差模型，控制 `vx, vy, w, yaw`；高速需要侧偏/打滑建模、前馈、
+  输出限幅/抗积分饱和；与 EKF 状态估计闭环解耦。
+- 注意 `Model/` 下已有 `KF`、`Lqr` 空目录，可能用户希望把模型代码放那里。
+
+### 阶段 3
+
+- 机械：线绳梳果臂 + 旋转电机。**TIM1 CH1~CH4 已确认接底板 J1~J4 舵机接口**
+  （PE9/PE11/PE13/PE14），底板 CN5~CN8 另有 4 路 12V 低边开关（PE1/PE0/PB8/PB9）。
+  运动控制/动作执行状态机需与车体速度、EKF 位置联动；具体机械动作仍待用户确认。
+- 视觉：K230 检测芒果颜色/大小/位置（世界坐标或相对车体坐标），预测伸臂时刻；
+  需要和 K230 负责人约定接口（物理层、帧格式、坐标系、时间戳、更新率、置信度、
+  超时/复位）；对接文件要包含协议和时序。
+- 安全：只对绿果/小果触发；黄果高置信度时抑制；视觉丢帧/超时收回手臂；
+  保护车体不碰围栏/垄。
+- 待确认：K230 与主控的实际链路、现有 K230 输出、梳果机构电机控制方式、
+  单次梳果动作周期与预测提前量。
+
+## 7. 待确认问题（用户）
+
+1. ~~新硬件完整引脚/外设表~~：已读取并同步，见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md)
+   与 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)。仍需确认：**TOF 实际插
+   哪个 6P 口**（H4/H5/H6，pin5=INT、pin6=SHUT）；确认后把对应 INT 配成输入、SHUT 配成输出。
+   LCD 已按 0.96" 80×160、PC4/PC5/PA6 迁移；是否保留 native USB（PA11/PA12 未接 Type-C）。
+2. 时钟：`.ioc` 的 PH0/PH1 是 HSE 8MHz 引脚，但 `RCC.PLLSourceVirtual` 未设置，实际 PLL 源仍是
+   HSI；是否切 HSE（需 `RCC.PLLSourceVirtual=RCC_PLLSOURCE_HSE`、PLLM 8→4，保持 168MHz）。
+3. TIM1：CH2/CH3 当前是 Output Compare（TIMING，无波形），是否改成 PWM Generation；当前
+   Prescaler=0、Period=65535（约 2.56kHz）是否匹配 J1~J4 负载（标准舵机通常要 50Hz）。
+4. HWT101：USART2 波特率保持 115200 是否匹配模块默认；U14-8 VCC 硬件未连；何时绑定解析任务。
+5. 「双 DMA」具体含义（SDIO 双流 / 乒乓缓冲 / 其他）；日志频率、内容、掉电要求。
+6. logo 素材、数据展示的具体内容与刷新率；屏幕是否仍是 0.96" 80×160。
+7. 麦克纳姆轮/编码器/光流计型号与安装、控制周期与最高速度（HWT101 串口已确定 USART2）；
+   `Model/KF`、`Model/Lqr` 空目录的用途。
+8. K230 接口与对接文件格式；梳果机构电机、线绳臂动作时序；PB8/PB9 是否要用 TIM4 PWM
+   （当前按 GPIO 开关配置）。
+9. 硬件风险待确认（详见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 第 5 节）：
+   HWT101 U14-8 VCC 网表未连；核心板 VBAT 浮空；TJA1050 +5V 供电与 3.3V MCU 逻辑电平；
+   I2C1/I2C2 无板载上拉；CAN 终端电阻取值；6P 排母 pin1 是 +5V 而 I2C/INT/SHUT 是 3.3V。
+
+## 8. 下一步（按顺序）
+
+1. 上板验证本次硬件同步（LCD 背光/刷屏、CAN1 PD0/PD1、SD、按键/LED、TIM1 四路波形）；
+   把结果/问题写入本文件；如遇生成/引脚问题，按
+   [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
+2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
+3. 阶段 2 传感器接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
+4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
+5. 每个阶段完成后更新本文件；重要决定写进「变更日志」。
+
+## 9. 工程约定（必须遵守）
+
+- `Core/` 由 CubeMX 生成，业务代码放 `BSP/`；不要手改生成代码区的用户注释（CubeMX 会覆盖
+  中文 UTF-8 注释），新代码中文注释写在 `BSP/`。
+- 重新生成后按 [BSP/README.md](BSP/README.md)「CubeMX 重新生成后的检查清单」逐项恢复
+  （FreeRTOS 中断向量、TIM6 时基、SDIO 非致命返回、链接脚本命令段、`Makefile.extra`、
+  CAN、SPI1 1-line、SPI1_TX DMA2_Stream5 等）。
+- CubeMX 命令行生成：`-i <工程根>\Mangguo.ioc -s <script>`，脚本 `generate code <工程根>\Core\`
+  + `exit`；不要传工程根（会写到根 `Src/`/`Inc/` 并丢 USER CODE）；`config load` 放脚本里会报
+  `NumberFormatException`。详见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)。
+- 无运行期 malloc；队列/缓冲静态分配；ISR 只搬运（入队），协议解析在任务上下文；
+  跨任务共享数据用快照/互斥量，不裸读半更新结构。
+- DMA 缓冲不能放 CCM；DMA 中断优先级与 FreeRTOS FromISR 约束要满足。
+- 新驱动放入 `Drivers/<Name>/{inc,src}` 并在 [Makefile.extra](Makefile.extra) 加源文件和头路径；
+  README 同步更新。
+- 修改/新增文件后要编译验证；不能只看代码声称通过。
+- 每个新功能完成后，更新本文件进度，并在聊天里给出验证证据（编译、测试、实测数据）。
+
+## 10. 变更日志
+
+- **2026-12-21**：创建本文件；记录用户三阶段目标、比赛规则硬约束、工程当前状态
+  （未提交的 CubeMX 硬件适配、编译失败原因）、代码地图、初步技术路线和待确认问题。
+- **2026-12-21（硬件读取）**：从嘉立创 EDA 工程「智慧农装」读取核心板/底板网表，新增
+  [Docs/HardwarePinout.md](Docs/HardwarePinout.md)（DDR4 260P 逐针对照、MCU 100 针全表、
+  外设/排母/端子/电源、TOF 口）；更新进度与待确认。发现：CAN1_TX 应为 PD1（`.ioc` 仍 PA12）、
+  LCD DC/背光/RST 为 PC4/PA6/PC5、TOF 的 3 个 6P 口歧义、HWT101 U14-8 VCC 未连、
+  核心板 VBAT 浮空、I2C 无上拉、TJA1050 5V/3.3V 电平待核对。
+- **2026-12-21（硬件同步 + git 提交）**：按 HardwarePinout.md 同步 `.ioc`/Core/BSP：
+  CAN1_TX→PD1、LCD DC/RST/BL→PC4/PC5/PA6、PB0 输出移除、新增 KEY1~3/LED2/LOAD_CN5~8、
+  补齐 SPI1_TX DMA2 Stream5/Channel 3（原缺 DMA 会让 `HAL_SPI_Transmit_DMA` 解引用空句柄）；
+  恢复 FreeRTOS 三中断/TIM6/SDIO 非致命返回手工补丁；拆分 `Board_Lcd` 的 DC/RST/背光；
+  更新 README/BSP README/Drivers README；新增
+  [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)；`.gitignore` 忽略
+  `MXTmpFiles/`、`*_save`；干净构建通过（text 268696 / data 41240 / bss 47760）并提交 git。
+  CubeMX 生成踩坑已记录：用 `-i` 启动、`generate code <工程根>\Core\`、脚本 `config load` 会失败。

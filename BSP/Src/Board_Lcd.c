@@ -19,8 +19,15 @@ static void Board_Lcd_Cs(uint8_t selected)
 
 static void Board_Lcd_Dc(uint8_t is_data)
 {
-    // PD3 is also the LEDA low-side MOSFET gate: high = data and backlight on.
-    HAL_GPIO_WritePin(LCD_DC_BL_GPIO_Port, LCD_DC_BL_Pin, is_data ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    // PC4 is the panel DC/RS line. On the new board it is independent of the
+    // backlight (PA6), so command bytes no longer gate the backlight.
+    HAL_GPIO_WritePin(LCD_DC_GPIO_Port, LCD_DC_Pin, is_data ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+void Board_Lcd_SetBacklight(uint8_t on)
+{
+    // PA6 drives the low-side MOSFET gate of LEDK: high = backlight on.
+    HAL_GPIO_WritePin(LCD_BL_GPIO_Port, LCD_BL_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
 static HAL_StatusTypeDef Board_Lcd_SendCmd(uint8_t cmd)
@@ -53,7 +60,7 @@ void Board_Lcd_EarlyInit(void)
     GPIO_InitTypeDef init = {0};
 
     __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOD_CLK_ENABLE();
+    __HAL_RCC_GPIOC_CLK_ENABLE();
 
     init.Pin = LCD_CS_Pin;
     init.Mode = GPIO_MODE_OUTPUT_PP;
@@ -61,11 +68,11 @@ void Board_Lcd_EarlyInit(void)
     init.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     HAL_GPIO_Init(LCD_CS_GPIO_Port, &init);
 
-    init.Pin = LCD_DC_BL_Pin;
+    init.Pin = LCD_DC_Pin;
     init.Mode = GPIO_MODE_OUTPUT_PP;
     init.Pull = GPIO_NOPULL;
     init.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    HAL_GPIO_Init(LCD_DC_BL_GPIO_Port, &init);
+    HAL_GPIO_Init(LCD_DC_GPIO_Port, &init);
 
     init.Pin = LCD_RST_Pin;
     init.Mode = GPIO_MODE_OUTPUT_PP;
@@ -73,8 +80,15 @@ void Board_Lcd_EarlyInit(void)
     init.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(LCD_RST_GPIO_Port, &init);
 
+    init.Pin = LCD_BL_Pin;
+    init.Mode = GPIO_MODE_OUTPUT_PP;
+    init.Pull = GPIO_NOPULL;
+    init.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LCD_BL_GPIO_Port, &init);
+
     Board_Lcd_Cs(0);
-    Board_Lcd_Dc(0);  // backlight off until the panel is initialized
+    Board_Lcd_Dc(0);
+    Board_Lcd_SetBacklight(0);  // off until the panel is initialized
     HAL_GPIO_WritePin(LCD_RST_GPIO_Port, LCD_RST_Pin, GPIO_PIN_SET);
 }
 
@@ -138,9 +152,10 @@ void Board_Lcd_Init(void)
     Board_Lcd_WriteCmdData(0x29, NULL, 0);                       // display on
     Board_Lcd_WriteCmdData(0x36, &madctl, 1);
 
-    // Leave DC high: this also enables the LEDA backlight path on PD3.
+    // Keep DC high (data mode) and switch the independent PA6 backlight on.
     Board_Lcd_Dc(1);
     Board_Lcd_Cs(0);
+    Board_Lcd_SetBacklight(1);
 }
 
 void Board_Lcd_BusAcquire(void)

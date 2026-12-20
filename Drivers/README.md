@@ -13,6 +13,6 @@
 `BSP/Src/Board_ShellTest.c`），例如 `motor init 1`、`motor query 1`。
 
 当前集成状态：
-- CAN1 1Mbps 已由 `BSP/Src/Board_Can.c` 启动，HAL RX 中断只入队，`App_CanRxTask`
-  解析；还没有注册具体电机 ID。
-- HWT101 暂未绑定串口：USART1 已给 LetterShell，待确认接 USART2 还是 USART3。
+- CAN1 1Mbps 已由 `BSP/Src/Board_Can.c` 启动（新板引脚 PD0=RX、PD1=TX），HAL RX
+  中断只入队，`App_CanRxTask` 解析；还没有注册具体电机 ID。
+- HWT101 接在 USART2（PA2/PA3），解析库尚未绑定串口接收任务（USART1 已给 LetterShell）。

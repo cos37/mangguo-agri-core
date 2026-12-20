@@ -11,6 +11,9 @@ void Board_Lcd_EarlyInit(void);
 // Reset and initialize the ST7735 panel. Call after MX_SPI1_Init().
 void Board_Lcd_Init(void);
 
+// Switch the LCD backlight (PA6 low-side MOSFET gate, high = on).
+void Board_Lcd_SetBacklight(uint8_t on);
+
 // Bus ownership helpers for DMA pixel streams. Acquire waits for the previous
 // DMA transfer to finish; Release returns the bus when no DMA was started.
 void Board_Lcd_BusAcquire(void);

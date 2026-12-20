@@ -6,10 +6,10 @@
 // ---------------------------------------------------------------------------
 // HS096T01H13: 0.96" 80x160 ST7735, 16-bit RGB565, 4-wire SPI on SPI1.
 // Pins come from CubeMX (main.h) so changing them in the .ioc updates the build:
-//   SCK=PA5, MOSI=PA7, CS=PA4, DC=PD3, RST=PD4
-// Note: PD3 drives both the panel DC line and an N-MOS gate to LEDA on this
-// board. Idle DC is high, which also keeps the backlight on. Commands briefly
-// pull PD3 low, so the backlight is gated off for those short command bytes.
+//   SCK=PA5, MOSI=PA7, CS=PA4, DC=PC4, RST=PC5, BL=PA6
+// Note: on the new core board DC (PC4), RST (PC5) and backlight (PA6, low-side
+// MOSFET gate to LEDK, high = on) are independent. The old board shared DC and
+// backlight on PD3; that caveat no longer applies. PA6 is no longer SPI1 MISO.
 // ---------------------------------------------------------------------------
 #define BOARD_LCD_WIDTH         80U
 #define BOARD_LCD_HEIGHT        160U

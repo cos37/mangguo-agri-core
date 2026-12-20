@@ -25,20 +25,29 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 
 ## 硬件连接
 
+> 当前硬件为「核心板（STM32F407VET6）+ 底板」结构，完整引脚表以从嘉立创 EDA 网表
+> 整理的 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 为准。下表列出固件当前使用的引脚。
+
 | 功能 | 引脚 | 说明 |
 | --- | --- | --- |
 | LCD CS | PA4 | 低有效 |
-| LCD DC / 背光 | PD3 | DC 与 LEDA 的 N-MOS 栅极共用；低 = 命令/背光关 |
-| LCD RST | PD4 | 低有效 |
 | LCD SCK / MOSI | PA5 / PA7 | SPI1 1-line，42 MHz |
+| LCD DC / RST / 背光 | PC4 / PC5 / PA6 | DC 命令/数据选择；RST 低有效；背光低边开关，高 = 亮 |
 | SDIO | PC8–PC12、PD2 | D0–D3、CK、CMD |
 | SD 卡检测 | PA15 | 上拉输入，插入为低 |
-| 调试串口 | PA9 / PA10 | USART1，115200 8N1 |
-| CAN1 | PA12 / PD0 | 1 Mbps，接 Emm42 驱动板 |
-| SWD | PA13 / PA14 | 下载与调试 |
+| 调试串口 | PA9 / PA10 | USART1，115200 8N1（CH340N USB-C / 核心板 H1） |
+| HWT101 | PA2 / PA3 | USART2，115200 8N1（驱动库已入库，任务未绑定） |
+| 扩展串口 | PD8/PD9、PA0/PA1、PC6/PC7 | USART3 / UART4 / USART6，对应底板 CN10 / CN2 / CN9 |
+| CAN1 | PD1 / PD0 | 1 Mbps（TX / RX），经底板 U10 → CN3，接 Emm42 |
+| CAN2 | PB13 / PB12 | 经底板 U11 → CN4（当前未启用） |
+| 舵机 | PE9 / PE11 / PE13 / PE14 | TIM1 CH1~CH4，底板 J1~J4 |
+| 按键 / LED | PC0 / PC1 / PC2、PC13 | KEY1~KEY3 低有效；LED2 高 = 亮 |
+| 12V 低边开关 | PE1 / PE0 / PB8 / PB9 | CN5 / CN6 / CN7 / CN8，高 = 通，上电默认关 |
+| SWD | PA13 / PA14 | 下载与调试（核心板 H1） |
 
-> PA6 不再作为 SPI1 MISO，配置为普通输入。1-line 模式是为了避免 MISO 悬空
-> 导致 SPI 接收溢出（OVR）高频中断。
+> PA6 不再作为 SPI1 MISO，改为 LCD 背光控制。1-line 模式是为了避免 MISO 悬空
+> 导致 SPI 接收溢出（OVR）高频中断。PB0/PB1/PB2/PE7/PE8/PE10 是底板 H4/H5/H6 三个
+> 6P TOF 候选口的 INT/SHUT，实际插哪个口尚未确认，固件暂不配置这些脚。
 
 ## 软件结构
 
@@ -53,6 +62,9 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 │  ├─ STM32F4xx_HAL_Driver/
 │  ├─ Emm42/              # Emm42 V5.0 CAN 驱动库（含用法与迁移说明）
 │  └─ HWT101/             # HWT101 字节流解析库
+├─ Docs/                  # 硬件引脚表、CubeMX/BSP 同步说明
+│  ├─ HardwarePinout.md   # 核心板/底板网表引脚映射
+│  └─ CubeMX_Sync_2026-12-21.md  # 本次硬件适配的配置与手工补丁说明
 ├─ OpenLib/               # 工程内第三方库
 │  ├─ FreeRTOS/           # V11.1.0 内核
 │  ├─ lvgl-release-v8.3/  # LVGL 8.3.11
@@ -76,8 +88,10 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 ### 几个设计取舍
 
 - **SPI1 用 1-line**：面板只写不读，MISO 悬空会在 2-line 模式下产生 OVR 中断风暴。
-- **PD3 复用**：DC 与背光 MOS 共用是硬件连接决定的；发送命令字节时背光会有极短
-  断点。如果实机可见闪烁，需要改板把背光独立出来。
+- **LCD 控制线独立**：新核心板 DC=PC4、RST=PC5、背光=PA6（低边 MOS 栅极，高 = 亮），
+  发送命令不再影响背光；旧板 PD3 复用 DC/背光的做法已废弃。
+- **TOF 口未定**：底板 H4/H5/H6 三个 6P 排母的 pin5/pin6 复用为 INT/SHUT，但实际插
+  TOF 的口尚未确认，固件先不占用这些 GPIO（PB0 已从输出列表中移除）。
 - **内存分区**：FreeRTOS heap 放 CCMRAM；LVGL draw buffer、SD 乒乓缓冲、
   Console DMA 缓冲放主 SRAM，因为 DMA 不能访问 CCM。
 - **SD 乒乓是块级重叠**：STM32F4 的 SDIO HAL 单 DMA 流不支持硬件双缓冲，
@@ -172,6 +186,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] Emm42 CAN 驱动库（1 Mbps，多包拆包、异步状态、ISR 队列）
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
 - [x] Shell 测试命令（`motor` / `can` / `imu`）
+- [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
 - [ ] LCD 实机显示与色彩/方向确认
 - [ ] SD 插拔、热挂载与长时间读写
