@@ -210,6 +210,26 @@ Emm42 步进驱动 + HWT101 解析库。
   输出限幅/抗积分饱和；与 EKF 状态估计闭环解耦。
 - 注意 `Model/` 下已有 `KF`、`Lqr` 空目录，可能用户希望把模型代码放那里。
 
+#### 6.1 光流计选型（2026-12-21 调研，待实机确认）
+
+- 候选 ①：**PMW3901，SPI 直连**，需自写 SPI 驱动、高度换算、光路/补光/标定。
+- 候选 ②：**轮趣光流计**（从 Wheeltec F570 开源代码看是**优象 LC307**）：UART **19200 8N1**、
+  **50Hz**、**14 字节定长帧**（0xFE 帧头、XOR、flowX/flowY、distance、quality），
+  自带 MCU 处理，F570 仓库有完整驱动/初始化/解析可移植。
+- **推荐选第二个（轮趣/LC307）**：两者底层都是 PMW3901，光流性能同级；LC307 省去 SPI 驱动/
+  光路/补光调试，适合把时间花在 EKF+LQR 上。详见
+  [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md)。
+- 关键资源：<https://github.com/molqzone/wheeltec-f570-dev> 的
+  `WHEELTEC_BSP/bsp_LC307.c`、`WHEELTEC_APP/uart_callback.c`、`WHEELTEC_APP/balance_task.c`；
+  F570 把光流接在 USART3（19200），用 `HAL_UARTEx_ReceiveToIdle_DMA`。
+- 关键约束：PMW3901 最大约 7m/s@离地 1m，离地 10/20/30cm 约 0.7/1.4/2.1m/s；安装高度决定
+  高速可用性。地毯纹理弱时靠 `quality` + 新息门控 + 自适应 R，不能低质量帧硬积分。
+- LC307 帧里有 `distance`，但 F570 实际用独立 **STP-23L** 做高度（`g_readonly_distance`），
+  所以 `distance` 的单位/可用性需上机抓串口确认；否则高度仍用板载 TOF050C。
+- 待确认：第二款 SKU 是否 LC307 同协议、实际波特率（代码为 19200）、`distance` 单位/可靠性、
+  `quality` 范围、帧尾字节；第一款 PMW3901 是否带镜头/补光；光流安装高度/最高速度、
+  K230 占用哪一路串口（USART3/UART4/USART6 三选一给光流）。
+
 ### 阶段 3
 
 - 机械：线绳梳果臂 + 旋转电机。**TIM1 CH1~CH4 已确认接底板 J1~J4 舵机接口**
@@ -243,6 +263,9 @@ Emm42 步进驱动 + HWT101 解析库。
 9. 硬件风险待确认（详见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 第 5 节）：
    HWT101 U14-8 VCC 网表未连；核心板 VBAT 浮空；TJA1050 +5V 供电与 3.3V MCU 逻辑电平；
    I2C1/I2C2 无板载上拉；CAN 终端电阻取值；6P 排母 pin1 是 +5V 而 I2C/INT/SHUT 是 3.3V。
+10. 光流计：确认是否选第二个（轮趣/LC307）；第二个 SKU、实际波特率（F570 代码为 19200）、
+    `distance` 单位/可靠性；第一个 PMW3901 是否带镜头/补光；光流装车高度/最高速度；
+    K230 占用的串口（USART3/UART4/USART6 中一路给光流）。
 
 ## 8. 下一步（按顺序）
 
@@ -250,7 +273,8 @@ Emm42 步进驱动 + HWT101 解析库。
    把结果/问题写入本文件；如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
 2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
-3. 阶段 2 传感器接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
+3. 阶段 2：光流计（建议轮趣/LC307，UART 19200 50Hz）→ HWT101 USART2 → 编码器/光流/陀螺仪
+   接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
 5. 每个阶段完成后更新本文件；重要决定写进「变更日志」。
 
@@ -289,3 +313,10 @@ Emm42 步进驱动 + HWT101 解析库。
   [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)；`.gitignore` 忽略
   `MXTmpFiles/`、`*_save`；干净构建通过（text 268696 / data 41240 / bss 47760）并提交 git。
   CubeMX 生成踩坑已记录：用 `-i` 启动、`generate code <工程根>\Core\`、脚本 `config load` 会失败。
+- **2026-12-21（阶段 2 光流选型调研）**：对比用户给的两个光流计：① PMW3901（SPI，裸 sensor/模块）；
+  ② 轮趣光流计（从 F570 开源代码确认为优象 **LC307** 同协议，UART **19200 8N1**、**50Hz**、
+  14 字节定长帧，含 flowX/flowY、distance、quality、XOR）。从公开仓库
+  <https://github.com/molqzone/wheeltec-f570-dev> 找到 `WHEELTEC_BSP/bsp_LC307.c`（帧格式、
+  初始化表、速度换算 `flow/200 × height`）并新增 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md)。
+  建议**首选第二个（轮趣/LC307）**；记录 PMW3901 速度-高度限制（7m/s@1m；10/20/30cm 约
+  0.7/1.4/2.1m/s）与待确认项（SKU/波特率/distance 单位/镜头补光等）。
