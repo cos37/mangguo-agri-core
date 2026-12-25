@@ -46,10 +46,11 @@
 // (verified with lcdtest fill white), so keep inversion off.
 #define BOARD_LCD_INVERSION     0x20U
 
-// Fat-fish logo placement: 0=left 80x80 half, 1=right 80x80 half (default),
-// 2=both. The rest of the screen is black.
+// Fat-fish logo placement: 0=left 80x80 half (default), 1=right 80x80 half,
+// 2=both. The rest of the screen is black. The right half of this panel shows
+// a hardware "pulled" distortion, so the logo is kept on the healthy left half.
 // Use the `logo left|right|both` shell command to redraw without reflashing.
-#define BOARD_LOGO_SIDE         1
+#define BOARD_LOGO_SIDE         0
 
 // SD card detect on PA15 (pulled up): card present pulls the pin low.
 #define BOARD_SD_CD_ACTIVE_LOW  1

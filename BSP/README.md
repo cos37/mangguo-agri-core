@@ -11,7 +11,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 项目 | 实现 |
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
-| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到右侧 80×80、其余黑，Y 偏移 23 |
+| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；右半屏硬件拉扯、左半屏正常 |
 | SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
@@ -48,7 +48,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Init.c`：最早的板级引脚初始化（在 CubeMX 外设初始化之前，包含 PA15）。
 - `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制、阻塞填充/图片/诊断函数。
 - `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
-- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，右侧 `(80,0)..(160,80)` 显示、其余黑；`logo` 可切左/右/两侧。
+- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，左侧 `(0,0)..(80,80)` 显示、其余黑；`logo` 可切左/右/两侧。右半屏有硬件拉扯，默认放健康的左半屏。
 - `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
 - `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
@@ -71,13 +71,14 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 ## 屏幕 / logo（LVGL 已停用）
 
-- 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 右侧 80×80」临时显示：`BSP/Src/Board_Logo.c`
-  调用 `Board_Lcd_Init()` → 黑屏 → 右侧 `(80,0)..(160,80)` 画 `board_logo_rgb565` → 开背光，
+- 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 左侧 80×80」临时显示：`BSP/Src/Board_Logo.c`
+  调用 `Board_Lcd_Init()` → 黑屏 → 左侧 `(0,0)..(80,80)` 画 `board_logo_rgb565` → 开背光，
   其余区域保持黑色。显示 Y 偏移为 23（原 26 -3，上移 3 px）。`肥鱼图2.png` 为 486×486 方图，缩到
   80×80 RGB565；生成时做阴影提亮（gamma 0.65）和饱和度 ×1.2，避免深蓝头发在屏上发黑。
   生成脚本 `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
-- `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 1=右侧（`logo right`）；Shell 命令
-  `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。未画 logo 的区域保持黑色。
+- **右半屏硬件拉扯**：同一张图 `logo right` 放右侧会拉伸变形、放左侧正常；因此默认
+  `BOARD_LOGO_SIDE=0`（`logo left`、健康左半屏），不要在右侧放图（除非换屏）。
+- Shell 命令 `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。未画 logo 的区域保持黑色。
 - 方向测试 `lcdtest orient` 已确认：白色角标出现在右下，说明当前 160×80 横屏坐标方向正确
   （左上=0,0，右下=159,79）。
 - **LVGL 当前完全停用**：`App.c` 不再创建 `lvgl` 任务，`Board_Lvgl.c` 无调用者，LVGL 库已被

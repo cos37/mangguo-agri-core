@@ -1,5 +1,5 @@
 """Map the square fat-fish image to an RGB565 80x80 logo for the ST7735
-right half-screen (logical (80,0)..(160,80)); Board_Logo can also draw left/both.
+left/healthy half-screen (logical (0,0)..(80,80)); Board_Logo can also draw right/both.
 
 Source (default): ../../../资料/肥鱼图2.png relative to the project root.
 The image is 486x486 square and is mapped directly to 80x80 (no crop/padding).

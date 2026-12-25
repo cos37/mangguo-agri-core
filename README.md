@@ -17,7 +17,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | --- | --- |
 | 主控 | STM32F407VET6，168 MHz，512 KB Flash，192 KB RAM（128 KB SRAM + 64 KB CCM） |
 | RTOS | FreeRTOS V11.1.0，heap_4，40 KB heap 放在 CCMRAM |
-| 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏）；屏幕一半损坏，LVGL 已停用并移出链接；`肥鱼图2.png` 映射到右侧 80×80 (80,0)..(160,80)，其余涂黑；Y 偏移 23（26-3，上移 3 px） |
+| 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏）；屏幕一半损坏（右半屏硬件拉扯、左半屏正常），LVGL 已停用并移出链接；`肥鱼图2.png` 映射到左侧 80×80 (0,0)..(80,80)，其余涂黑；Y 偏移 23（26-3，上移 3 px） |
 | 存储 | SDIO 4-bit，DMA2 Stream3/6，512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测 |
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
@@ -94,9 +94,10 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **TOF 口未定**：底板 H4/H5/H6 三个 6P 排母的 pin5/pin6 复用为 INT/SHUT，但实际插
   TOF 的口尚未确认，固件先不占用这些 GPIO（PB0 已从输出列表中移除）。
 - **屏幕半坏临时方案**：屏幕一半损坏，停用 LVGL（任务不创建、库从链接中移除），
-  直接写 ST7735S：黑底 + `肥鱼图2.png` 映射到右侧 `(80,0)..(160,80)`，其余区域涂黑；
-  `BOARD_LCD_Y_OFFSET=23`（26-3，上移 3 px）。`logo left|right|both` 可在 Shell 里切换，
-  `logo` 默认按 `BOARD_LOGO_SIDE`（当前 1=右侧）。测屏命令 `lcdtest` 保留。
+  直接写 ST7735S：黑底 + `肥鱼图2.png` 映射到左侧 `(0,0)..(80,80)`，其余区域涂黑；
+  `BOARD_LCD_Y_OFFSET=23`（26-3，上移 3 px）。`BOARD_LOGO_SIDE=0`（左侧，健康半屏；
+  右半屏有硬件拉扯，同一张图放右边会变形，放左边正常）。`logo left|right|both` 可在 Shell
+  里切换，`logo` 默认按 `BOARD_LOGO_SIDE`。测屏命令 `lcdtest` 保留。
 - **内存分区**：FreeRTOS heap 放 CCMRAM；SD 乒乓缓冲、Console DMA 缓冲放主 SRAM
   （DMA 不能访问 CCM）；LVGL 已停用，不再占用 draw buffer。
 - **SD 乒乓是块级重叠**：STM32F4 的 SDIO HAL 单 DMA 流不支持硬件双缓冲，
@@ -171,17 +172,17 @@ mingw32-make -C Test/led_blink
 ./flash.sh --no-build -f Test/led_blink/build/led_blink.elf
 ```
 
-### 大肥鱼 logo（右侧 80×80）
+### 大肥鱼 logo（左侧 80×80）
 
 屏幕一半损坏时的临时显示：`资料/肥鱼图2.png`（486×486）映射到 80×80 RGB565，放在
-160×80 横屏的右侧 `(80,0)..(160,80)`，其余区域涂黑（即左半屏全黑）。显示 Y 偏移由 26
+160×80 横屏的左侧 `(0,0)..(80,80)`，其余区域涂黑（即右半屏全黑）。显示 Y 偏移由 26
 改为 23（上移 3 px）。图2 的深蓝头发在 0.96" 屏上偏暗，生成时做了阴影提亮（gamma 0.65）
 和饱和度 ×1.2，让头发呈明显蓝色。图像生成脚本：
 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，预览：
 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。LVGL 任务已停用，开机由 `logo`
-任务直接写 LCD；Shell 里 `logo [left|right|both]` 可切换显示侧（默认 right=右侧），`lcdtest`
+任务直接写 LCD；Shell 里 `logo [left|right|both]` 可切换显示侧（默认 left=左侧），`lcdtest`
 可做纯色/彩条/棋盘格/方向角标和 SPI 分频测试。屏幕方向测试已确认：白块出现在右下，
-当前旋转方向正确。
+当前旋转方向正确。**右半屏有硬件拉扯：同一张图放右侧会拉伸变形，放左侧正常**，所以默认放左侧。
 
 ### CubeMX 重新生成
 
@@ -218,7 +219,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest`）
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
-- [~] LCD 实机：屏幕一半损坏；已停用 LVGL，`肥鱼图2.png` 映射到右侧 80×80，其余黑；Y 偏移 23（待确认画面）
+- [~] LCD 实机：屏幕一半损坏（右半屏硬件拉扯、左半屏正常）；已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80，其余黑；Y 偏移 23
 - [ ] SD 插拔、热挂载与长时间读写
 - [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
 - [ ] HWT101 串口绑定（USART2/USART3 待定）
