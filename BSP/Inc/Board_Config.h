@@ -13,11 +13,11 @@
 // ---------------------------------------------------------------------------
 // Display rotation:
 //   0 = portrait  80x160  (MADCTL 0xC8, original)
-//   1 = landscape 160x80  (90 deg,  MADCTL 0x68)  <-- current
+//   1 = landscape 160x80  (90 deg,  MADCTL 0x68)  -- appeared upside down on the board
 //   2 = portrait  80x160  (180 deg, MADCTL 0x08)
-//   3 = landscape 160x80  (270 deg, MADCTL 0xA8)
-// If the 90-degree image appears upside down, change 1 to 3 (or vice versa).
-#define BOARD_LCD_ROTATION      1
+//   3 = landscape 160x80  (270 deg, MADCTL 0xA8)  <-- current (1 rotated by 180 deg)
+// If the landscape image appears upside down, switch between 1 and 3.
+#define BOARD_LCD_ROTATION      3
 
 #if (BOARD_LCD_ROTATION == 0) || (BOARD_LCD_ROTATION == 2)
 #define BOARD_LCD_WIDTH         80U

@@ -91,9 +91,10 @@ Emm42 步进驱动 + HWT101 解析库。
   - `can`：`CAN1 started, ESR=0`，TEC/REC/LEC/BOFF=0。
   - `sdinfo`：`SD CD=yes init=no`，`sdmount` 返回 `f_mount=3`（FR_NOT_READY）；SDIO 初始化待查
     （可能卡未插好/卡座/卡本身问题，需结合实物确认）。
-- [x] 2026-12-25 屏幕旋转 90°：`BOARD_LCD_ROTATION=1` → 横屏 **160×80**（MADCTL 0x68、偏移 1/26、
-  LVGL 横屏布局：标题/副标题居中、进度条、SD/heap 底栏左右）；已编译并烧录，
-  SWD 确认 PA6 背光/UI 对象正常；**画面方向是否正确待用户目视确认**（若上下颠倒改 rotation 3）。
+- [x] 2026-12-25 屏幕旋转 90°：横屏 **160×80**、偏移 1/26，LVGL 横屏布局（标题/副标题居中、
+  进度条、SD/heap 底栏左右）。实机确认 rotation 1（MADCTL 0x68）上下颠倒，已改为
+  **rotation 3（MADCTL 0xA8）**（即再转 180°），用户确认方向正常；已重新编译并烧录
+  （`Verified OK`），PA6 背光/UI 对象正常，shell 正常。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -142,7 +143,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`lvgl`(prio 2, 3072 字)、`shell`(prio 3, 2048 字) 任务；启动 CAN1 |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
-| [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 UI 为 **160×80 横屏**（90°，`BOARD_LCD_ROTATION=1`），两个 160×20 draw buffer；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
+| [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 UI 为 **160×80 横屏**（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8，rotation 1 上下颠倒故改 3），两个 160×20 draw buffer；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
 | [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
@@ -355,8 +356,9 @@ Emm42 步进驱动 + HWT101 解析库。
   `GPIOC->ODR=0x30`（PC4=DC=1、PC5=RST=1），`s_lcd_idle`/`s_bar`/`s_heap_label`/`s_sd_label`
   非空（LVGL UI 已创建）；`can` 显示 CAN1 已启动、ESR=0；`sdinfo` 显示 CD=yes、init=no，
   `sdmount` 返回 `f_mount=3`（FR_NOT_READY），SDIO 初始化待查。屏幕显示效果待目视确认。
-- **2026-12-25（屏幕旋转 90°）**：`Board_Config.h` 增加 `BOARD_LCD_ROTATION`（0=竖屏 80×160 0xC8/26,1；
-  1=横屏 160×80 0x68/1,26；2=竖屏 180° 0x08/26,1；3=横屏 270° 0xA8/1,26），默认 1；
-  `Board_Lvgl.c` 按横屏重排 UI（标题/副标题居中 y=2/20、bar y=38 120×8、SD 左下与 heap 右下）。
-  编译通过（text 268712 / data 41240 / bss 54160），ST-Link 烧录 `Verified OK`；
-  SWD 确认 PA6 背光=1、s_bar/s_sd_label/s_heap_label 非空；方向待用户目视确认。
+- **2026-12-25（屏幕旋转 90° + 方向修正）**：`Board_Config.h` 增加 `BOARD_LCD_ROTATION`
+  （0=竖屏 80×160 0xC8/26,1；1=横屏 160×80 0x68/1,26；2=竖屏 180° 0x08/26,1；
+  3=横屏 270° 0xA8/1,26）；`Board_Lvgl.c` 按横屏重排 UI（标题/副标题居中 y=2/20、
+  bar y=38 120×8、SD 左下与 heap 右下）。实机确认 rotation 1 上下颠倒，改为 **rotation 3**
+  （再转 180°）后用户确认正常；编译通过（text 268712 / data 41240 / bss 54160），
+  ST-Link 烧录 `Verified OK`，PA6 背光=1、s_bar/s_sd_label/s_heap_label 非空、shell 正常。
