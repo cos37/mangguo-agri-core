@@ -73,7 +73,11 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
   必须使用 1-line 模式：2-line 发送时 MISO 悬空会导致 OVR 高频中断，CPU 开销会很大。
 - LVGL 使用 16-bit RGB565（`LV_COLOR_16_SWAP=1`），两个 80×20 像素 draw buffer；
   `flush_cb` 通过 DMA 启动像素传输，DMA 完成后在 ISR 中调用 `lv_disp_flush_ready()`。
-- 面板竖屏 80×160，`MADCTL=0xC8`，X/Y 偏移 26/1，与 0.96" ST7735 参考序列一致。
+- 面板物理为竖屏 80×160；当前软件旋转 90° 使用横屏 **160×80**（`MADCTL=0x68`、X/Y 偏移 1/26），
+  LVGL 布局也按横屏排版（标题/副标题居中、底栏左右显示 SD/heap）。旋转配置集中在
+  `BSP/Inc/Board_Config.h` 的 `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、1=横屏 90°
+  （0x68/1,26，当前）、2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26）；若画面上下颠倒，
+  在 1 和 3 之间切换即可。
 - 初始化序列中的 `0x21` 为反显，符合该常黑面板；如果颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
 - 画完一帧之外，UI 定时器每 500ms 更新 SD 状态和 FreeRTOS 剩余 heap。
 - LVGL tick 使用 FreeRTOS tick：`LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。

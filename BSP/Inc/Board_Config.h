@@ -11,12 +11,37 @@
 // MOSFET gate to LEDK, high = on) are independent. The old board shared DC and
 // backlight on PD3; that caveat no longer applies. PA6 is no longer SPI1 MISO.
 // ---------------------------------------------------------------------------
+// Display rotation:
+//   0 = portrait  80x160  (MADCTL 0xC8, original)
+//   1 = landscape 160x80  (90 deg,  MADCTL 0x68)  <-- current
+//   2 = portrait  80x160  (180 deg, MADCTL 0x08)
+//   3 = landscape 160x80  (270 deg, MADCTL 0xA8)
+// If the 90-degree image appears upside down, change 1 to 3 (or vice versa).
+#define BOARD_LCD_ROTATION      1
+
+#if (BOARD_LCD_ROTATION == 0) || (BOARD_LCD_ROTATION == 2)
 #define BOARD_LCD_WIDTH         80U
 #define BOARD_LCD_HEIGHT        160U
 // 80x160 ST7735 panels have a 132x162 controller GRAM; these offsets centre it.
 #define BOARD_LCD_X_OFFSET      26U
 #define BOARD_LCD_Y_OFFSET      1U
-#define BOARD_LCD_MADCTL        0xC8U   // portrait, MY|MX|RGB; see reference ST7735S module
+#if BOARD_LCD_ROTATION == 0
+#define BOARD_LCD_MADCTL        0xC8U   // portrait, MY|MX|RGB
+#else
+#define BOARD_LCD_MADCTL        0x08U   // portrait 180deg, RGB
+#endif
+#else
+#define BOARD_LCD_WIDTH         160U
+#define BOARD_LCD_HEIGHT        80U
+// In landscape (MV=1) the GRAM offsets swap: X=1 (row offset), Y=26 (column offset).
+#define BOARD_LCD_X_OFFSET      1U
+#define BOARD_LCD_Y_OFFSET      26U
+#if BOARD_LCD_ROTATION == 1
+#define BOARD_LCD_MADCTL        0x68U   // landscape 90deg, MX|MV|RGB
+#else
+#define BOARD_LCD_MADCTL        0xA8U   // landscape 270deg, MY|MV|RGB
+#endif
+#endif
 #define BOARD_LCD_INVERSION     0x21U   // this panel is normally-black
 
 // SD card detect on PA15 (pulled up): card present pulls the pin low.

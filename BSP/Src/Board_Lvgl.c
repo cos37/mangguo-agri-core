@@ -1,4 +1,4 @@
-// LVGL 8.3 display glue for the 80x160 ST7735 panel.
+// LVGL 8.3 display glue for the ST7735 panel (80x160 or rotated 160x80).
 // Two partial draw buffers let LVGL render the next area while the previous
 // one is on the wire; lv_disp_flush_ready() is called from the SPI DMA done ISR.
 #include "Board_Lvgl.h"
@@ -70,24 +70,37 @@ static void Board_Lvgl_CreateUi(void)
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_16, LV_PART_MAIN);
     lv_label_set_text(title, "Mangguo");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
 
     lv_obj_set_style_text_color(sub, lv_color_hex(0x7FDBFF), LV_PART_MAIN);
     lv_label_set_text(sub, "RTOS+LVGL");
-    lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 30);
 
     s_bar = lv_bar_create(scr);
-    lv_obj_set_size(s_bar, 64, 10);
     lv_bar_set_range(s_bar, 0, 100);
-    lv_obj_align(s_bar, LV_ALIGN_TOP_MID, 0, 52);
 
     s_sd_label = lv_label_create(scr);
     lv_label_set_text(s_sd_label, "SD:--");
-    lv_obj_align(s_sd_label, LV_ALIGN_TOP_MID, 0, 74);
 
     s_heap_label = lv_label_create(scr);
     lv_label_set_text(s_heap_label, "H:--K");
+
+#if BOARD_LCD_WIDTH > BOARD_LCD_HEIGHT
+    /* Landscape 160x80: title/sub centred, bar under them, status labels on
+     * the bottom-left and bottom-right so nothing overlaps at 80 px height. */
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 2);
+    lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 20);
+    lv_obj_set_size(s_bar, 120, 8);
+    lv_obj_align(s_bar, LV_ALIGN_TOP_MID, 0, 38);
+    lv_obj_align(s_sd_label, LV_ALIGN_BOTTOM_LEFT, 8, -6);
+    lv_obj_align(s_heap_label, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+#else
+    /* Portrait 80x160 (original layout). */
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 30);
+    lv_obj_set_size(s_bar, 64, 10);
+    lv_obj_align(s_bar, LV_ALIGN_TOP_MID, 0, 52);
+    lv_obj_align(s_sd_label, LV_ALIGN_TOP_MID, 0, 74);
     lv_obj_align(s_heap_label, LV_ALIGN_BOTTOM_MID, 0, -10);
+#endif
 
     timer = lv_timer_create(Board_Lvgl_UiTimer, 500U, NULL);
     configASSERT(timer != NULL);

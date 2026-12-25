@@ -16,7 +16,7 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 | --- | --- |
 | 主控 | STM32F407VET6，168 MHz，512 KB Flash，192 KB RAM（128 KB SRAM + 64 KB CCM） |
 | RTOS | FreeRTOS V11.1.0，heap_4，40 KB heap 放在 CCMRAM |
-| 显示 | HS096T01H13 0.96" 80×160 ST7735S，SPI1 半双工 + DMA2 Stream5，LVGL 8.3.11 |
+| 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏），SPI1 半双工 + DMA2 Stream5，LVGL 8.3.11 |
 | 存储 | SDIO 4-bit，DMA2 Stream3/6，512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测 |
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
