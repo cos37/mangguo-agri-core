@@ -3,8 +3,9 @@
 **面向「奥凯杯」智慧农装大赛 B 类的 STM32F407 智慧农装控制主板固件。**
 
 Mangguo AgriCore 是一块自研控制主板的完整固件工程：以 STM32F407VET6 为核心，
-FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、LetterShell
-调试终端，以及 Emm42 闭环步进电机 CAN 总线和 HWT101 单轴陀螺仪驱动库。
+FreeRTOS 调度，集成 0.96" ST7735S 彩屏（当前直接显示大肥鱼 logo，LVGL 任务已停用）、
+SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 CAN 总线和 HWT101
+单轴陀螺仪驱动库。
 
 > 当前版本：`v0.1.0`（第一版，bring-up 阶段）。
 > 编译与主机侧协议自测已通过；实机 LCD / SD / CAN / IMU 联调仍在进行，
@@ -16,7 +17,7 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 | --- | --- |
 | 主控 | STM32F407VET6，168 MHz，512 KB Flash，192 KB RAM（128 KB SRAM + 64 KB CCM） |
 | RTOS | FreeRTOS V11.1.0，heap_4，40 KB heap 放在 CCMRAM |
-| 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏），SPI1 半双工 + DMA2 Stream5，LVGL 8.3.11 |
+| 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏）；屏幕一半损坏，LVGL 已停用并移出链接，直接写 LCD 显示 80×80 大肥鱼 logo |
 | 存储 | SDIO 4-bit，DMA2 Stream3/6，512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测 |
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
@@ -81,7 +82,7 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
 
 | 任务 | 优先级 | 栈（字） | 职责 |
 | --- | --- | --- | --- |
-| `lvgl` | 2 | 3072 | LVGL 刷新与 UI |
+| `logo` | 2 | 1024 | 上电画一次大肥鱼 logo 后退出（LVGL 不再创建） |
 | `canrx` | 2 | 512 | 解析 Emm42 CAN 回传 |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
 
@@ -92,8 +93,11 @@ FreeRTOS 调度，集成 0.96" ST7735S 彩屏与 LVGL、SDIO/FatFs 存储、Lett
   发送命令不再影响背光；旧板 PD3 复用 DC/背光的做法已废弃。
 - **TOF 口未定**：底板 H4/H5/H6 三个 6P 排母的 pin5/pin6 复用为 INT/SHUT，但实际插
   TOF 的口尚未确认，固件先不占用这些 GPIO（PB0 已从输出列表中移除）。
-- **内存分区**：FreeRTOS heap 放 CCMRAM；LVGL draw buffer、SD 乒乓缓冲、
-  Console DMA 缓冲放主 SRAM，因为 DMA 不能访问 CCM。
+- **屏幕半坏临时方案**：屏幕一半损坏，停用 LVGL（任务不创建、库从链接中移除），
+  直接写 ST7735S：黑底 + 80×80 大肥鱼正面 logo 填满屏幕一侧/两侧。`logo left|right|both`
+  可在 Shell 里切换，`logo` 默认按 `BOARD_LOGO_SIDE`（当前 2=两侧）。测屏命令 `lcdtest` 保留。
+- **内存分区**：FreeRTOS heap 放 CCMRAM；SD 乒乓缓冲、Console DMA 缓冲放主 SRAM
+  （DMA 不能访问 CCM）；LVGL 已停用，不再占用 draw buffer。
 - **SD 乒乓是块级重叠**：STM32F4 的 SDIO HAL 单 DMA 流不支持硬件双缓冲，
   这里用两块 512 B 缓冲做「DMA 传输 + CPU 拷贝」重叠，不冒充硬件 DBM。
 - **ISR 只搬运**：CAN 中断只把原始帧放进固定容量队列，协议解析在任务里做；
@@ -166,6 +170,15 @@ mingw32-make -C Test/led_blink
 ./flash.sh --no-build -f Test/led_blink/build/led_blink.elf
 ```
 
+### 大肥鱼 logo（屏幕半侧）
+
+屏幕一半损坏时的临时显示：正面视图从 `资料/肥鱼图.png` 最左侧面板裁出，补成 1:1 后缩到
+80×80 RGB565，填满 160×80 横屏的一半；黑底、其余半侧留黑。图像生成脚本：
+[Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，预览：
+[Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。LVGL 任务已停用，开机由 `logo`
+任务直接写 LCD；Shell 里 `logo [left|right|both]` 可切换显示侧，`lcdtest` 可做纯色/彩条/棋盘格
+和 SPI 分频测试。
+
 ### CubeMX 重新生成
 
 打开 `Mangguo.ioc` 生成代码后，务必按
@@ -185,6 +198,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `motor enable/speed/pos/stop/home/...` | 电机动作测试 |
 | `can` | CAN1 状态与 TEC/REC/LEC/BOFF |
 | `imu test` / `imu decode <11 hex>` | HWT101 解析器自测 |
+| `logo [left\|right\|both]` | 重画大肥鱼 logo，可指定左侧/右侧/两侧 |
+| `lcdtest fill <color>` / `bars` / `checker` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、面板重初始化、SPI 分频 |
 
 完整命令表见 [BSP/README.md](BSP/README.md#shell-测试指令board_shelltestc)。
 
@@ -193,13 +208,13 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 
 ## 当前状态
 
-- [x] FreeRTOS + LVGL + SDIO/FatFs + LetterShell 集成
+- [x] FreeRTOS + SDIO/FatFs + LetterShell 集成；LVGL 已停用（屏幕半坏，临时显示大肥鱼 logo）
 - [x] Emm42 CAN 驱动库（1 Mbps，多包拆包、异步状态、ISR 队列）
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
-- [x] Shell 测试命令（`motor` / `can` / `imu`）
+- [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest`）
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
-- [ ] LCD 实机显示与色彩/方向确认
+- [~] LCD 实机：屏幕一半损坏；已停用 LVGL，直接写 80×80 大肥鱼 logo（待确认显示侧/画面）
 - [ ] SD 插拔、热挂载与长时间读写
 - [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
 - [ ] HWT101 串口绑定（USART2/USART3 待定）

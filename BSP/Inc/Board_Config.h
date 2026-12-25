@@ -44,6 +44,11 @@
 #endif
 #define BOARD_LCD_INVERSION     0x21U   // this panel is normally-black
 
+// Fat-fish logo on the half-screen display: 0=left half, 1=right half,
+// 2=both halves. "both" is the safe default until the healthy half is known;
+// use the `logo left|right|both` shell command to test without reflashing.
+#define BOARD_LOGO_SIDE         2
+
 // SD card detect on PA15 (pulled up): card present pulls the pin low.
 #define BOARD_SD_CD_ACTIVE_LOW  1
 

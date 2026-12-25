@@ -1,9 +1,10 @@
-// LCD diagnostic shell command (`lcdtest`): full-screen solid colours, colour
-// bars, checkerboard and SPI prescaler switching. Used to separate panel/FPC/
-// backlight damage from SPI timing or LVGL partial-refresh problems.
+// LCD diagnostic shell commands (`lcdtest` / `logo`): full-screen solid colours,
+// colour bars, checkerboard, panel re-init and SPI prescaler switching, plus
+// redrawing the fat-fish logo on the left/right/both halves. With LVGL stopped
+// these write the panel directly; `logo` restores the normal display.
 #include "Board_Shell.h"
 #include "Board_Lcd.h"
-#include "Board_Lvgl.h"
+#include "Board_Logo.h"
 #include "shell.h"
 #include <stdlib.h>
 #include <string.h>
@@ -40,9 +41,9 @@ static void Lcd_Usage(Shell *shell)
 {
     shellPrint(shell,
                "lcdtest fill <white|black|red|green|blue|yellow|cyan|magenta|gray|0xRRRR>\r\n"
-               "lcdtest bars | checker | init | resume\r\n"
+               "lcdtest bars | checker | init\r\n"
                "lcdtest speed <2|4|8|16>   (SPI1 prescaler, /2=42MHz)\r\n"
-               "Note: fill/bars/checker/init pause LVGL; use 'lcdtest resume' to restore UI.\r\n");
+               "logo [left|right|both]     redraw the fat-fish logo\r\n");
 }
 
 static int Shell_CmdLcdTest(int argc, char **argv)
@@ -63,10 +64,9 @@ static int Shell_CmdLcdTest(int argc, char **argv)
             shellPrint(shell, "lcdtest: unknown color '%s'\r\n", argv[2]);
             return -1;
         }
-        Board_Lvgl_SetPaused(1U);
         if (Board_Lcd_FillScreen(color))
         {
-            shellPrint(shell, "lcdtest: fill 0x%04X OK (LVGL paused; 'lcdtest resume' to restore)\r\n",
+            shellPrint(shell, "lcdtest: fill 0x%04X OK (use 'logo' to restore)\r\n",
                        (unsigned)color);
         }
         else
@@ -78,30 +78,21 @@ static int Shell_CmdLcdTest(int argc, char **argv)
 
     if (strcmp(argv[1], "bars") == 0)
     {
-        Board_Lvgl_SetPaused(1U);
         shellPrint(shell, "lcdtest: bars %s\r\n", Board_Lcd_DrawColorBars() ? "OK" : "FAIL");
         return 0;
     }
 
     if (strcmp(argv[1], "checker") == 0)
     {
-        Board_Lvgl_SetPaused(1U);
-        shellPrint(shell, "lcdtest: checker %s\r\n", Board_Lcd_DrawCheckerboard() ? "OK" : "FAIL");
+        shellPrint(shell, "lcdtest: checker %s\r\n",
+                   Board_Lcd_DrawCheckerboard() ? "OK" : "FAIL");
         return 0;
     }
 
     if (strcmp(argv[1], "init") == 0)
     {
-        Board_Lvgl_SetPaused(1U);
         Board_Lcd_Init();
-        shellPrint(shell, "lcdtest: panel re-init done (LVGL paused)\r\n");
-        return 0;
-    }
-
-    if (strcmp(argv[1], "resume") == 0)
-    {
-        Board_Lvgl_Resume();
-        shellPrint(shell, "lcdtest: LVGL resumed\r\n");
+        shellPrint(shell, "lcdtest: panel re-init done\r\n");
         return 0;
     }
 
@@ -113,7 +104,6 @@ static int Shell_CmdLcdTest(int argc, char **argv)
             shellPrint(shell, "lcdtest: speed must be 2, 4, 8 or 16\r\n");
             return -1;
         }
-        Board_Lvgl_SetPaused(1U);
         if (Board_Lcd_SetSpiPrescaler((uint8_t)div))
         {
             shellPrint(shell, "lcdtest: SPI1 prescaler /%lu (%s MHz) OK\r\n",
@@ -131,6 +121,45 @@ static int Shell_CmdLcdTest(int argc, char **argv)
     return 0;
 }
 
+static int Shell_CmdLogo(int argc, char **argv)
+{
+    Shell *shell = Board_Shell_Get();
+    uint8_t side = 2U;
+    const char *name = "both";
+
+    if (argc >= 2)
+    {
+        if (strcmp(argv[1], "left") == 0)
+        {
+            side = 0U;
+            name = "left";
+        }
+        else if (strcmp(argv[1], "right") == 0)
+        {
+            side = 1U;
+            name = "right";
+        }
+        else if (strcmp(argv[1], "both") == 0)
+        {
+            side = 2U;
+            name = "both";
+        }
+        else
+        {
+            shellPrint(shell, "logo: expected left|right|both\r\n");
+            return -1;
+        }
+    }
+
+    Board_Logo_Show(side);
+    shellPrint(shell, "logo: %s\r\n", name);
+    return 0;
+}
+
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     lcdtest, Shell_CmdLcdTest, LCD test patterns and SPI speed diagnostic);
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    logo, Shell_CmdLogo, draw fat-fish logo on left/right/both half);

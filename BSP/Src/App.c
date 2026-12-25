@@ -1,5 +1,5 @@
 #include "App.h"
-#include "Board_Lvgl.h"
+#include "Board_Logo.h"
 #include "Board_Console.h"
 #include "Board_Can.h"
 #include "Board_Shell.h"
@@ -9,14 +9,14 @@
 #include "shell.h"
 #include "emm42_motor.h"
 
-#define APP_LVGL_TASK_STACK    3072U
+#define APP_LOGO_TASK_STACK    1024U
 #define APP_SHELL_TASK_STACK   2048U
 #define APP_CANRX_TASK_STACK   512U
-#define APP_LVGL_TASK_PRIO     2U
+#define APP_LOGO_TASK_PRIO     2U
 #define APP_SHELL_TASK_PRIO    3U
 #define APP_CANRX_TASK_PRIO    2U
 
-static void App_LvglTask(void *arg);
+static void App_LogoTask(void *arg);
 static void App_ShellTask(void *arg);
 static void App_CanRxTask(void *arg);
 static void App_CanRxNotify(void *context);
@@ -37,8 +37,10 @@ void App_Init(void)
     emm42_motor_set_rx_notify(App_CanRxNotify, NULL);
     (void)Board_Can1_Start();
 
-    result = xTaskCreate(App_LvglTask, "lvgl", APP_LVGL_TASK_STACK, NULL,
-                         APP_LVGL_TASK_PRIO, NULL);
+    // The panel now shows only the static fat-fish logo on the healthy half;
+    // LVGL/UI is intentionally not started. `logo` shell command can redraw it.
+    result = xTaskCreate(App_LogoTask, "logo", APP_LOGO_TASK_STACK, NULL,
+                         APP_LOGO_TASK_PRIO, NULL);
     configASSERT(result == pdPASS);
 
     result = xTaskCreate(App_ShellTask, "shell", APP_SHELL_TASK_STACK, NULL,
@@ -72,24 +74,12 @@ static void App_CanRxTask(void *arg)
     }
 }
 
-static void App_LvglTask(void *arg)
+static void App_LogoTask(void *arg)
 {
     (void)arg;
-    Board_Lvgl_Init();
 
-    for (;;)
-    {
-        uint32_t delay = Board_Lvgl_Process();
-        if (delay < 1U)
-        {
-            delay = 1U;
-        }
-        if (delay > 10U)
-        {
-            delay = 10U;
-        }
-        vTaskDelay(pdMS_TO_TICKS(delay));
-    }
+    Board_Logo_ShowDefault();
+    vTaskDelete(NULL);
 }
 
 static void App_ShellTask(void *arg)

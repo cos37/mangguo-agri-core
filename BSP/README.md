@@ -11,7 +11,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 项目 | 实现 |
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
-| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S）× LVGL 8.3，SPI1 半双工发送，DMA2 Stream5 |
+| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，直接写 80×80 大肥鱼 logo |
 | SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
@@ -46,8 +46,10 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 ## 代码结构
 
 - `BSP/Src/Board_Init.c`：最早的板级引脚初始化（在 CubeMX 外设初始化之前，包含 PA15）。
-- `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制。
-- `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新。
+- `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制、阻塞填充/图片/诊断函数。
+- `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
+- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：大肥鱼正面 80×80 RGB565 logo 及半屏显示（黑底、左/右/两侧）。
+- `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
 - `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
@@ -55,37 +57,44 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 解析器）。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / LVGL / Shell 三个任务；CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 三个任务（不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
 ## FreeRTOS / 时基
 
-- `configTICK_RATE_HZ=1000`，heap_4 的 40KB `ucHeap` 位于 `.ccmram`（定义在 `BSP/Src/FreeRTOS_Heap.c`），主 SRAM 留给 LVGL 静态堆和 DMA 缓冲。
+- `configTICK_RATE_HZ=1000`，heap_4 的 40KB `ucHeap` 位于 `.ccmram`（定义在 `BSP/Src/FreeRTOS_Heap.c`），主 SRAM 留给 SD/Console 等 DMA 缓冲（LVGL 已停用，不再占 draw buffer）。
 - FreeRTOS 拥有 `SVC_Handler/PendSV_Handler/SysTick_Handler`；`Core/Src/stm32f4xx_it.c` 中这三个弱桩已删除。
 - HAL 时基使用 TIM6（CubeMX 的 `VP_SYS_VS_tim6`），优先级 4（高于所有会调用 HAL 超时循环的 DMA/SDIO/SPI ISR，避免 ISR 中 HAL_GetTick 不前进）。
 - HAL 时基中断只执行 `HAL_IncTick()`，不调用任何 FreeRTOS API，因此优先级 4 高于 `configMAX_SYSCALL_INTERRUPT_PRIORITY=5` 是安全的。
 - 所有会调用 `FromISR` API 的外设中断优先级为 6（数值 >= 5）。
 
-## 屏幕 / LVGL
+## 屏幕 / logo（LVGL 已停用）
 
+- 屏幕一半受热/硬件损坏后，改用「黑底 + 80×80 大肥鱼正面 logo」临时显示：`BSP/Src/Board_Logo.c`
+  调用 `Board_Lcd_Init()` → 黑屏 → 左/右/两侧画 `board_logo_rgb565` → 开背光。Logo 是
+  `资料/肥鱼图.png` 最左侧正面视图，裁成 499×499（含白边）后缩到 80×80 RGB565；生成脚本
+  `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
+- `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 2=两侧（好的一半未知）；Shell 命令
+  `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。黑底以外的半侧保持全黑。
+- **LVGL 当前完全停用**：`App.c` 不再创建 `lvgl` 任务，`Board_Lvgl.c` 无调用者，LVGL 库已被
+  链接器移除（`nm` 无 `lv_*`/`Board_Lvgl` 符号）。实测 text 从 270,944 降到 83,600，
+  FreeRTOS heap 空闲从约 15.4KB 升到约 27.8KB。以下 LVGL 说明保留给以后换屏恢复。
 - SPI1 在 CubeMX 中设置为 **Half-Duplex Master（Simplex_Bidirectional_Master）**，42MHz。
   必须使用 1-line 模式：2-line 发送时 MISO 悬空会导致 OVR 高频中断，CPU 开销会很大。
-- LVGL 使用 16-bit RGB565（`LV_COLOR_16_SWAP=1`），两个 80×20 像素 draw buffer；
-  `flush_cb` 通过 DMA 启动像素传输，DMA 完成后在 ISR 中调用 `lv_disp_flush_ready()`。
 - 面板物理为竖屏 80×160；当前软件旋转 90° 使用横屏 **160×80**（`MADCTL=0xA8`、X/Y 偏移 1/26），
-  LVGL 布局也按横屏排版（标题/副标题居中、底栏左右显示 SD/heap）。旋转配置集中在
-  `BSP/Inc/Board_Config.h` 的 `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、1=横屏 90°
-  （0x68/1,26，实机上下颠倒）、2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前，方向正确）；
+  旋转配置集中在 `BSP/Inc/Board_Config.h` 的 `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、
+  1=横屏 90°（0x68/1,26，实机上下颠倒）、2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前）；
   若画面上下颠倒，在 1 和 3 之间切换即可。
 - 初始化序列中的 `0x21` 为反显，符合该常黑面板；如果颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
-- 画完一帧之外，UI 定时器每 500ms 更新 SD 状态和 FreeRTOS 剩余 heap。
-- LVGL tick 使用 FreeRTOS tick：`LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。
+- LVGL（恢复时）使用 16-bit RGB565、两个 160×20 draw buffer，`flush_cb` 通过 DMA 传输并在
+  ISR 中调用 `lv_disp_flush_ready()`；UI 定时器每 500ms 更新 SD 状态和 heap；tick 用
+  `LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。
 - 屏幕诊断命令（LetterShell）：`lcdtest fill <white|black|red|green|blue|yellow|cyan|magenta|gray|0xRRRR>`、
-  `lcdtest bars`、`lcdtest checker`、`lcdtest init`、`lcdtest resume`、`lcdtest speed <2|4|8|16>`
-  （SPI1 分频，/2=42MHz）。fill/bars/checker/init 会自动暂停 LVGL，`lcdtest resume` 恢复 UI；
-  用于区分面板/FPC/背光热损伤与 SPI 时序/LVGL 局部刷新问题：全屏纯色仍有黑斑/条纹 → 硬件；
-  降 SPI 频率后条纹消失 → 信号/时序（软件可降频）；纯色正常仅 UI 花 → LVGL/刷新问题。
+  `lcdtest bars`、`lcdtest checker`、`lcdtest init`、`lcdtest speed <2|4|8|16>`（SPI1 分频，
+  /2=42MHz）；`logo` 重画大肥鱼。当前 LVGL 没运行，测试后直接 `logo` 恢复。
+  诊断用途：全屏纯色仍有黑斑/条纹 → 面板/FPC/背光硬件；降 SPI 频率后条纹消失 → 信号/时序；
+  纯色正常仅 UI 花 → LVGL/刷新问题。
 
 ## SD / FatFs
 

@@ -304,6 +304,39 @@ uint8_t Board_Lcd_FillScreen(uint16_t rgb565)
     return ok;
 }
 
+uint8_t Board_Lcd_DrawImage(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                            const uint8_t *data)
+{
+    uint16_t row;
+    uint32_t row_bytes;
+
+    if ((data == NULL) || (w == 0U) || (h == 0U) ||
+        (((uint32_t)x + (uint32_t)w) > BOARD_LCD_WIDTH) ||
+        (((uint32_t)y + (uint32_t)h) > BOARD_LCD_HEIGHT))
+    {
+        return 0U;
+    }
+
+    row_bytes = (uint32_t)w * 2U;
+    Board_Lcd_BusAcquire();
+    if (!Board_Lcd_SetWindow(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U)))
+    {
+        Board_Lcd_BusRelease();
+        return 0U;
+    }
+    for (row = 0U; row < h; row++)
+    {
+        if (Board_Lcd_SendData(data + ((uint32_t)row * row_bytes),
+                               (uint16_t)row_bytes) != HAL_OK)
+        {
+            Board_Lcd_BusRelease();
+            return 0U;
+        }
+    }
+    Board_Lcd_BusRelease();
+    return 1U;
+}
+
 uint8_t Board_Lcd_DrawColorBars(void)
 {
     static const uint16_t colors[8] = {

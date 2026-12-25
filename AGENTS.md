@@ -95,11 +95,21 @@ Emm42 步进驱动 + HWT101 解析库。
   进度条、SD/heap 底栏左右）。实机确认 rotation 1（MADCTL 0x68）上下颠倒，已改为
   **rotation 3（MADCTL 0xA8）**（即再转 180°），用户确认方向正常；已重新编译并烧录
   （`Verified OK`），PA6 背光/UI 对象正常，shell 正常。
-- [~] 2026-12-25 屏幕条纹/黑斑排查：用户反馈处理板子时屏幕出现条纹+大块黑斑，怀疑余热影响。
-  已新增 `lcdtest` 诊断命令（`BSP/Src/Board_ShellLcdTest.c`、`Board_Lcd` 全屏纯色/彩条/棋盘格、
-  SPI1 分频、`Board_Lvgl_SetPaused/Resume`），已编译烧录；当前屏幕处于全屏纯白测试模式
-  （LVGL 暂停），等待用户观察。判读：纯白仍有黑斑/条纹 → 面板/FPC/背光硬件（软件难修）；
-  降 SPI 频率(/4、/8)后条纹消失 → 时序/信号（软件可降频）；纯白正常仅 UI 花 → LVGL/刷新问题。
+- [x] 2026-12-25 屏幕条纹/黑斑排查：用户反馈处理板子时出现条纹+大块黑斑；已通过 `lcdtest`
+  纯色/彩条/SPI 分频诊断排除软件（详见 [BSP/README.md](BSP/README.md) 屏幕/LVGL 节）。
+  用户最终确认**面板一半损坏、无法修复**，保留好的一半使用。
+- [x] 2026-12-25 **半屏大肥鱼 logo + 停用 LVGL**：
+  - 源图 `D:\micor_process_prj\资料\肥鱼图.png`，正面视图取最左侧面板（x=81..450, y=97..595），
+    补成 499×499 后缩到 80×80 RGB565；生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，
+    预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)，数据在 `BSP/Src/Board_LogoImage.c`。
+  - 新增 `Board_Logo`（黑底 + 80×80 logo，左/右/两侧）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
+    `lvgl` 任务，改为 `logo` 任务（画完退出）；`Board_Lvgl.c`/LVGL 库无调用者，链接器已移除
+    （`nm` 无 `lv_*`/`Board_Lvgl` 符号）。
+  - 默认 `BOARD_LOGO_SIDE=2` 两侧（好的一半未知）；Shell `logo [left|right|both]` 可即时切换；
+    黑底、logo 填满 80×80 半屏；`lcdtest` 保留作纯色/彩条/分频诊断。
+  - 编译：text 83600 / data 41092 / bss 7668（LVGL 移除前 270944 / 54488）；ST-Link 烧录
+    `Verified OK`；`heap` 空闲 27816 字节（此前约 15424）；`logo left/right/both` 命令响应正常。
+    目前默认两侧都画，待用户确认好的一半是左还是右、画面是否满意。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -117,8 +127,9 @@ Emm42 步进驱动 + HWT101 解析库。
   `Docs/CubeMX_Sync_2026-12-21.md`、比赛规则 docx。`Makefile` 只有 CubeMX 生成的日期行变化
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
-  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（横屏 160×80 + lcdtest 后）：
-  text 270944、data 41240、bss 54488（旋转前为 268696 / 47760；bss 增加来自 160×20 双 draw buffer）。
+  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo 后）：
+  **text 83600、data 41092、bss 7668**（LVGL 移除前为 270944 / 41240 / 54488）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 27816 字节。
 - 已静态验证：`Core/Src/can.c` 的 CAN1 GPIO 为 PD0/PD1；`Core/Inc/main.h` 有
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
   `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
@@ -145,17 +156,18 @@ Emm42 步进驱动 + HWT101 解析库。
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`lvgl`(prio 2, 3072 字)、`shell`(prio 3, 2048 字) 任务；启动 CAN1 |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`shell`(prio 3, 2048 字) 任务；启动 CAN1；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
-| [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 UI 为 **160×80 横屏**（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8，rotation 1 上下颠倒故改 3），两个 160×20 draw buffer；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
-| [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init、LVGL 暂停/恢复；配合 `Board_Lcd` 诊断函数 |
+| [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
+| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 半屏大肥鱼 logo：黑底 + 80×80 RGB565 正面视图，左/右/两侧；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
+| [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
 | [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
 | [Drivers/Emm42](Drivers/Emm42/README.md) | Emm42 V5.0 CAN 驱动库，ISR 入队、任务解析、快照读取 |
 | [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3)，尚未绑定串口任务** |
-| [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3.11、FatFs R0.16、LetterShell |
+| [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/KF](Model/KF/)、[Model/Lqr](Model/Lqr/) | 空目录，疑似为后续 Kalman/LQR 预留，待确认 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |
@@ -165,7 +177,7 @@ Emm42 步进驱动 + HWT101 解析库。
 
 - `configTICK_RATE_HZ=1000`、`configTOTAL_HEAP_SIZE=40KB`（heap_4 的 `ucHeap` 在 CCMRAM，
   [BSP/Src/FreeRTOS_Heap.c](BSP/Src/FreeRTOS_Heap.c)）。
-- DMA 不能访问 CCM；LVGL draw buffer、SD DMA 缓冲在**主 SRAM**。
+- DMA 不能访问 CCM；SD/Console 等 DMA 缓冲在**主 SRAM**；LVGL 已停用（不再占 draw buffer）。
 - DMA：SDIO_RX=Stream3、SDIO_TX=Stream6、SPI1_TX=Stream5（2026-12-21 补）、USART1_TX=Stream7。
 - HAL 时基 TIM6，优先级 4；调用 FreeRTOS FromISR 的外设中断优先级为 6（`configMAX_SYSCALL` 5）。
 - 构建：`Makefile` + `Makefile.extra`；工具 `arm-none-eabi-gcc 9-2020-q2-update`，
@@ -294,12 +306,15 @@ Emm42 步进驱动 + HWT101 解析库。
 10. 光流计：确认是否选第二个（轮趣/LC307）；第二个 SKU、实际波特率（F570 代码为 19200）、
     `distance` 单位/可靠性；第一个 PMW3901 是否带镜头/补光；光流装车高度/最高速度；
     K230 占用的串口（USART3/UART4/USART6 中一路给光流）。
+11. 半屏大肥鱼 logo：好的一半是**左半还是右半**？当前 `BOARD_LOGO_SIDE=2` 两侧都画，
+    Shell `logo left|right|both` 可即时切换；确认后把默认值改成只画好的一侧。画面构图/大小是否满意
+    （当前正面视图补白边成 1:1，80×80 填满半侧）；以及是否保留 `lcdtest` 诊断命令。
 
 ## 8. 下一步（按顺序）
 
-1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；LCD 背光/
-   LVGL UI 已确认，请目视确认屏幕画面。剩余待验证/排查：SDIO 初始化（`CD=yes` 但 `init=no`、
-   `sdmount` 返回 3）、LCD 刷屏稳定性/色彩方向、CAN1 实车、按键/LED、TIM1 四路波形；
+1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；屏幕一半损坏，
+   已停用 LVGL 并显示半屏大肥鱼 logo（默认两侧，待确认好的一半/画面）。剩余待验证/排查：
+   SDIO 初始化（`CD=yes` 但 `init=no`、`sdmount` 返回 3）、CAN1 实车、按键/LED、TIM1 四路波形；
    结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
 2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
@@ -374,3 +389,11 @@ Emm42 步进驱动 + HWT101 解析库。
   （text 270944 / bss 54488）并烧录 `Verified OK`。当前已执行 `lcdtest fill white`（LVGL 暂停），
   屏幕应为全白，等待用户观察是纯白还是仍有黑斑/条纹；串口因枚举从 COM17 变为 COM18。
   后续按现象判读并决定软件降频/全屏刷新或硬件处理。
+- **2026-12-25（半屏大肥鱼 logo + 停用 LVGL）**：用户确认面板一半损坏、无法修复。新增
+  `Board_Logo`/`Board_LogoImage`/`Board_Lcd_DrawImage`，从 `资料/肥鱼图.png` 最左侧正面视图
+  （x=81..450, y=97..595）补 499×499 后缩到 80×80 RGB565；`App.c` 改为 `logo` 任务，画完退出，
+  不再创建 LVGL 任务，`Board_Lvgl.c`/LVGL 库被链接器移除。编译 text 83600 / data 41092 /
+  bss 7668（原 270944 / 41240 / 54488），烧录 `Verified OK`；heap 空闲 27816 字节；Shell 新增
+  `logo [left|right|both]`、`lcdtest` 保留；默认两侧都画，待确认好的一半和画面。
+  生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)、预览
+  [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。

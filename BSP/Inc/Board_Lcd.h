@@ -30,9 +30,13 @@ uint8_t Board_Lcd_StartPixelsDma(const uint8_t *data, uint32_t len);
 // Hook is called from ISR context after CS is deasserted.
 void Board_Lcd_SetTxDoneHook(Board_Lcd_TxDoneHook_t hook);
 
-// Diagnostic helpers used by the `lcdtest` shell command. They use blocking
-// SPI transfers and take the LCD bus semaphore; pause LVGL before using them
-// so the UI task does not overwrite the test pattern.
+// Blocking RGB565 image write. `data` is big-endian pixel bytes, row-major,
+// w*h*2 bytes; the caller must keep the rectangle inside the panel.
+uint8_t Board_Lcd_DrawImage(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                            const uint8_t *data);
+
+// Diagnostic helpers used by the `lcdtest` / `logo` shell commands. They use
+// blocking SPI transfers and take the LCD bus semaphore.
 uint8_t Board_Lcd_FillScreen(uint16_t rgb565);
 uint8_t Board_Lcd_DrawColorBars(void);
 uint8_t Board_Lcd_DrawCheckerboard(void);
