@@ -155,6 +155,17 @@ bash flash.sh              # Windows PowerShell / CMD
 STM32_Programmer_CLI -c port=SWD -w build/Mangguo.hex -v -rst
 ```
 
+### 核心板 bring-up：LED 闪烁测试
+
+独立裸机测试见 [Test/led_blink/README.md](Test/led_blink/README.md)：只配置 PC13 = LED2
+（高电平点亮），以 1 Hz 闪烁，用来确认核心板最小系统（供电/复位/GPIO/LED）。不依赖
+HAL、FreeRTOS、LVGL、SD、CAN；烧录测试固件会覆盖主固件，测完用 `./flash.sh` 重新烧回。
+
+```sh
+mingw32-make -C Test/led_blink
+./flash.sh --no-build -f Test/led_blink/build/led_blink.elf
+```
+
 ### CubeMX 重新生成
 
 打开 `Mangguo.ioc` 生成代码后，务必按

@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-21（Asia/Shanghai）
+- 最后更新：2026-12-25（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -64,7 +64,7 @@ Emm42 步进驱动 + HWT101 解析库。
 - 防抢跑：起跑命令前越线警告，抢跑两次判负。
 - 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
 
-## 4. 当前进度（2026-12-21）
+## 4. 当前进度（2026-12-25）
 
 - [x] 用户提供三阶段目标并创建本文件。
 - [x] 已熟悉工程结构、任务模型、BSP/驱动库、构建方式（2026-12-21）。
@@ -77,6 +77,9 @@ Emm42 步进驱动 + HWT101 解析库。
   详见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md)。
 - [x] 工程恢复干净构建，无 warning / error（text 268696、data 41240、bss 47760）。
 - [x] 已提交一版 git（中文提交信息，见 `git log -1`）。
+- [x] 2026-12-25 添加核心板 LED 闪烁测试 [Test/led_blink](Test/led_blink/README.md)：
+  裸机（无 HAL/RTOS）配置 PC13=LED2，以 1Hz（500ms 亮/500ms 灭）闪烁；编译通过
+  （text 816 / data 12 / bss 1564）；本机未检测到 ST-Link/CMSIS-DAP，**尚未烧录上板**。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -86,8 +89,8 @@ Emm42 步进驱动 + HWT101 解析库。
 
 ### 4.1 当前 git / 编译状态
 
-- `main` 最新提交：本次「新板硬件适配」提交（中文提交信息，见 `git log -1`）；此前为
-  `f0599b6 chore: keep shell scripts and makefiles on LF`。
+- 近期提交（见 `git log`）：新板硬件适配 `6442ac7`、光流选型资料 `d02dc0a`、核心板 LED 测试
+  （本次提交）；更早为 `f0599b6 chore: keep shell scripts and makefiles on LF`。
 - 本次提交内容：`Mangguo.ioc`、`Core/`（CubeMX 重新生成 + 手工补丁）、`BSP/Src/Board_Lcd.c`、
   `BSP/Inc/Board_Lcd.h`、`BSP/Inc/Board_Config.h`、`README.md`、`BSP/README.md`、
   `Drivers/README.md`、`.gitignore`、`AGENTS.md`、`Docs/HardwarePinout.md`、
@@ -132,6 +135,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [Model/KF](Model/KF/)、[Model/Lqr](Model/Lqr/) | 空目录，疑似为后续 Kalman/LQR 预留，待确认 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |
+| [Test/led_blink](Test/led_blink/README.md) | **2026-12-25 核心板 bring-up 测试**：独立裸机 PC13=LED2 1Hz 闪烁（不依赖 HAL/FreeRTOS/LVGL），含 Makefile 与烧录说明 |
 
 关键配置：
 
@@ -269,7 +273,9 @@ Emm42 步进驱动 + HWT101 解析库。
 
 ## 8. 下一步（按顺序）
 
-1. 上板验证本次硬件同步（LCD 背光/刷屏、CAN1 PD0/PD1、SD、按键/LED、TIM1 四路波形）；
+1. 核心板 bring-up：连接 ST-Link/CMSIS-DAP 后，按 [Test/led_blink/README.md](Test/led_blink/README.md)
+   烧录 LED 闪烁测试（PC13，1Hz）并确认最小系统；测完重新烧回主固件。
+   之后上板验证本次硬件同步（LCD 背光/刷屏、CAN1 PD0/PD1、SD、按键/LED、TIM1 四路波形）；
    把结果/问题写入本文件；如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
 2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
@@ -320,3 +326,9 @@ Emm42 步进驱动 + HWT101 解析库。
   初始化表、速度换算 `flow/200 × height`）并新增 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md)。
   建议**首选第二个（轮趣/LC307）**；记录 PMW3901 速度-高度限制（7m/s@1m；10/20/30cm 约
   0.7/1.4/2.1m/s）与待确认项（SKU/波特率/distance 单位/镜头补光等）。
+- **2026-12-25（核心板 LED 测试）**：新增 `Test/led_blink/`：独立裸机程序（无 HAL/RTOS/LVGL），
+  只配 GPIOC PC13 为推挽输出，高电平点亮，SysTick 500ms 延时，1Hz 闪烁；编译通过
+  （text 816 / data 12 / bss 1564），反汇编确认 RCC AHB1ENR.GPIOCEN、PC13 输出与 BSRR 翻转。
+  本机无 ST-Link/CMSIS-DAP（OpenOCD 报 open failed），未能烧录上板；`flash.sh --dry-run` 验证
+  `--no-build -f Test/led_blink/build/led_blink.elf` 命令可用。烧录说明见
+  [Test/led_blink/README.md](Test/led_blink/README.md)。
