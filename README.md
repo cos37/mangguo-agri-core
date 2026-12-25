@@ -18,7 +18,8 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 主控 | STM32F407VET6，168 MHz，512 KB Flash，192 KB RAM（128 KB SRAM + 64 KB CCM） |
 | RTOS | FreeRTOS V11.1.0，heap_4，40 KB heap 放在 CCMRAM |
 | 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏）；屏幕一半损坏（右半屏硬件拉扯、左半屏正常），LVGL 已停用并移出链接；`肥鱼图2.png` 映射到左侧 80×80 (0,0)..(80,80)，其余涂黑；Y 偏移 23（26-3，上移 3 px） |
-| 存储 | SDIO 4-bit，DMA2 Stream3/6，512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测 |
+| 存储 | SDIO 4-bit 24 MHz（当前中断/FIFO 模式；DMA2 Stream3/6 已配置但收尾挂起），512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测；已装 1 GB microSD |
+| 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs，4 MB 分段 `LOGxxxx.BIN`；`log write` 手动日志、`log dump` 回读；详见 [Docs/Logging.md](Docs/Logging.md) |
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
 | 姿态 | HWT101 单轴陀螺仪字节流解析库（UART 尚未绑定） |
@@ -85,6 +86,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | `logo` | 2 | 1024 | 上电画一次大肥鱼 logo 后退出（LVGL 不再创建） |
 | `canrx` | 2 | 512 | 解析 Emm42 CAN 回传 |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
+| `log` | 1 | 2048 | 低优先级日志任务：环形缓冲 → 4 KB 批量 FatFs 写入 / 分段 / sync |
 
 ### 几个设计取舍
 
@@ -101,7 +103,11 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **内存分区**：FreeRTOS heap 放 CCMRAM；SD 乒乓缓冲、Console DMA 缓冲放主 SRAM
   （DMA 不能访问 CCM）；LVGL 已停用，不再占用 draw buffer。
 - **SD 乒乓是块级重叠**：STM32F4 的 SDIO HAL 单 DMA 流不支持硬件双缓冲，
-  这里用两块 512 B 缓冲做「DMA 传输 + CPU 拷贝」重叠，不冒充硬件 DBM。
+  这里用两块 512 B 缓冲做块级重叠。当前实际传输用 **SDIO 中断/FIFO 模式**：HAL DMA 在
+  本板/卡上每块收尾会剩 4 个 word（NDTR=4）超时，轮询与中断模式正常；DMA 通道已配好，
+  后续修好可直接切回，日志模块不耦合传输方式。
+- **日志不阻塞传感器**：生产者只写 32 KB 环形缓冲（短互斥区，满则丢弃并计数），
+  `log` 任务批量落盘；手动日志 `log write` 会立即 flush。无运行期 malloc。
 - **ISR 只搬运**：CAN 中断只把原始帧放进固定容量队列，协议解析在任务里做；
   电机状态通过快照读取，避免跨任务读到半更新数据。
 - **无运行期 malloc**：队列、订阅表、缓冲区全部静态分配。
@@ -184,6 +190,16 @@ mingw32-make -C Test/led_blink
 可做纯色/彩条/棋盘格/方向角标和 SPI 分频测试。屏幕方向测试已确认：白块出现在右下，
 当前旋转方向正确。**右半屏有硬件拉扯：同一张图放右侧会拉伸变形，放左侧正常**，所以默认放左侧。
 
+### FatFs 日志（`Board_Log`）
+
+面向后续传感器记录和手动日志：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务，4 KB 批量写入
+`0:/LOGxxxx.BIN`（每 4 MB 自动分段，新开机接着已有最大编号新建）。每条记录 12 字节头
+（magic/type/timestamp/length/flags）+ payload；`Board_Log_WriteSensor()` 供传感器任务写二进制，
+`Board_Log_WriteText()` / `log write` 写人工文本。`log dump` 可从 SD 回读解析；`Board_Log_ReadFile()`
+提供 FatFs 读回接口。详见 [Docs/Logging.md](Docs/Logging.md)。
+
+> 当前 SD 传输是 4-bit 24 MHz 中断/FIFO 模式；SDIO DMA 在收尾 16 字节处挂起，暂未用于日志。
+
 ### CubeMX 重新生成
 
 打开 `Mangguo.ioc` 生成代码后，务必按
@@ -205,6 +221,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `imu test` / `imu decode <11 hex>` | HWT101 解析器自测 |
 | `logo [left\|right\|both]` | 重画大肥鱼 logo，可指定左侧/右侧/两侧 |
 | `lcdtest fill <color>` / `bars` / `checker` / `orient` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、方向角标、面板重初始化、SPI 分频 |
+| `log` / `log info` / `log write <text>` / `log flush` / `log ls` / `log dump [file] [max]` | FatFs 日志：状态、手动写日志、强制落盘、列文件、回读解析 |
+| `log bench [count]` | 批量写传感器记录（每条约 64 B），验证吞吐/丢包 |
 
 完整命令表见 [BSP/README.md](BSP/README.md#shell-测试指令board_shelltestc)。
 
@@ -216,11 +234,12 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] FreeRTOS + SDIO/FatFs + LetterShell 集成；LVGL 已停用（屏幕半坏，临时显示大肥鱼 logo）
 - [x] Emm42 CAN 驱动库（1 Mbps，多包拆包、异步状态、ISR 队列）
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
-- [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest`）
+- [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest` / `log`）
+- [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；4-bit/24MHz 中断模式传输；详见 [Docs/Logging.md](Docs/Logging.md)
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
 - [~] LCD 实机：屏幕一半损坏（右半屏硬件拉扯、左半屏正常）；已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80，其余黑；Y 偏移 23
-- [ ] SD 插拔、热挂载与长时间读写
+- [~] SD 插拔/热挂载与长时间读写：1 GB 卡挂载、读写、日志已验证；SDIO DMA 收尾问题待解（当前用中断模式）
 - [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
 - [ ] HWT101 串口绑定（USART2/USART3 待定）
 - [ ] 比赛场景动作编排与整机联调
@@ -231,6 +250,9 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - Emm42 长响应（PID、驱动配置、系统状态）暂不做多帧重组。
 - HWT101 目前只入库并参与编译，尚未绑定具体串口。
 - CAN2 未启动。
+- 日志时间戳为上电毫秒（无 RTC）；每 16 KB/flush 才 `f_sync`；1 GB 卡写满后需手动清理旧 `LOG*.BIN`。
+- SDIO DMA 暂未用于日志（每块收尾剩 4 word）；当前用 4-bit 24 MHz 中断/FIFO 模式。
+- USART1 RX 逐字节中断 + 256 B StreamBuffer，快速粘贴长命令可能丢字符。
 
 ## 第三方组件
 

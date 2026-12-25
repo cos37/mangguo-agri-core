@@ -95,13 +95,15 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  // DMA2 clock/NVIC must be ready before SDIO MspInit configures the SDIO
+  // DMA streams; otherwise SD DMA transfers silently never run (polling works).
+  MX_DMA_Init();
   MX_CAN1_Init();
   MX_CAN2_Init();
   MX_I2C1_Init();
   MX_I2C2_Init();
   MX_SDIO_SD_Init();
   MX_TIM2_Init();
-  MX_DMA_Init();
   MX_USART2_UART_Init();
   MX_USART3_UART_Init();
   MX_USART1_UART_Init();

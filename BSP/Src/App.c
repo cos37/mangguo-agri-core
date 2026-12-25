@@ -1,6 +1,7 @@
 #include "App.h"
 #include "Board_Logo.h"
 #include "Board_Console.h"
+#include "Board_Log.h"
 #include "Board_Can.h"
 #include "Board_Shell.h"
 #include "Board_Storage.h"
@@ -46,6 +47,9 @@ void App_Init(void)
     result = xTaskCreate(App_ShellTask, "shell", APP_SHELL_TASK_STACK, NULL,
                          APP_SHELL_TASK_PRIO, NULL);
     configASSERT(result == pdPASS);
+
+    // Low-priority FatFs logger task: drains the SRAM ring buffer in batches.
+    Board_Log_Init();
 }
 
 static void App_CanRxNotify(void *context)

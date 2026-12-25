@@ -50,7 +50,7 @@ void MX_SDIO_SD_Init(void)
   hsd.Init.ClockPowerSave = SDIO_CLOCK_POWER_SAVE_DISABLE;
   hsd.Init.BusWide = SDIO_BUS_WIDE_1B;
   hsd.Init.HardwareFlowControl = SDIO_HARDWARE_FLOW_CONTROL_DISABLE;
-  hsd.Init.ClockDiv = 0;
+  hsd.Init.ClockDiv = 0;   // 24MHz; IT mode works; DMA path is being kept as fallback
   if (HAL_SD_Init(&hsd) != HAL_OK)
   {
     // Do not block the whole system; FatFs can retry initialization later.
@@ -73,7 +73,9 @@ void HAL_SD_MspInit(SD_HandleTypeDef* sdHandle)
   if(sdHandle->Instance==SDIO)
   {
   /* USER CODE BEGIN SDIO_MspInit 0 */
-
+    // DMA2 clock must be enabled before HAL_DMA_Init writes its stream
+    // registers. MX_DMA_Init() is also called before this init in main.c.
+    __HAL_RCC_DMA2_CLK_ENABLE();
   /* USER CODE END SDIO_MspInit 0 */
     /* SDIO clock enable */
     __HAL_RCC_SDIO_CLK_ENABLE();
@@ -114,7 +116,10 @@ void HAL_SD_MspInit(SD_HandleTypeDef* sdHandle)
     hdma_sdio_rx.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
     hdma_sdio_rx.Init.Mode = DMA_NORMAL;
     hdma_sdio_rx.Init.Priority = DMA_PRIORITY_VERY_HIGH;
-    hdma_sdio_rx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    hdma_sdio_rx.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_sdio_rx.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
+    hdma_sdio_rx.Init.MemBurst = DMA_MBURST_SINGLE;
+    hdma_sdio_rx.Init.PeriphBurst = DMA_PBURST_SINGLE;
     if (HAL_DMA_Init(&hdma_sdio_rx) != HAL_OK)
     {
       Error_Handler();
@@ -132,7 +137,10 @@ void HAL_SD_MspInit(SD_HandleTypeDef* sdHandle)
     hdma_sdio_tx.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
     hdma_sdio_tx.Init.Mode = DMA_NORMAL;
     hdma_sdio_tx.Init.Priority = DMA_PRIORITY_VERY_HIGH;
-    hdma_sdio_tx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    hdma_sdio_tx.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_sdio_tx.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
+    hdma_sdio_tx.Init.MemBurst = DMA_MBURST_SINGLE;
+    hdma_sdio_tx.Init.PeriphBurst = DMA_PBURST_SINGLE;
     if (HAL_DMA_Init(&hdma_sdio_tx) != HAL_OK)
     {
       Error_Handler();

@@ -136,10 +136,27 @@ Emm42 步进驱动 + HWT101 解析库。
 - [x] 2026-12-25 **右半屏拉扯诊断**：用户反馈右侧图2 有拉扯感。用同一固件执行 `logo left` 对比，
   用户确认**左边正常、只有右边拉扯** → 不是缩放/偏移，是**右半屏硬件损伤**。默认改为
   `BOARD_LOGO_SIDE=0`（左侧健康半屏），Y 偏移保持 23；左图正常。右半屏无法软件修复。
+- [x] 2026-12-25 **1 GB microSD 卡 + FatFs 修通**：用户装入 1 GB 卡。排查发现卡可识别
+  （SDSC、1966080 块、约 960MB、已格式化），但 SDIO DMA 读/写每块收尾总是剩 4 个 word
+  （NDTR=4）后超时；轮询读扇区正常，SDIO **中断/FIFO 模式** 正常。修正了
+  `MX_DMA_Init()` 初始化顺序（须在 `MX_SDIO_SD_Init()` 前）、`HAL_SD_MspInit` 先开 DMA2 时钟、
+  SDIO DMA 中断优先级高于 SDIO；`Board_Sd` 当前改用 `HAL_SD_ReadBlocks_IT/WriteBlocks_IT`，
+  4-bit 24MHz；`sdmount` 成功、`sdtest PASS`。SDIO DMA 仍未解决，未用于日志。
+- [x] 2026-12-25 **日志工具函数 + SRAM 环形缓冲**：新增 `BSP/Src/Board_Log.c`、
+  `BSP/Inc/Board_Log.h`、`BSP/Src/Board_ShellLog.c`、`Docs/Logging.md`：
+  - 32 KB 主 SRAM 环形缓冲，`Board_Log_Write/WriteText/WriteSensor` 短互斥入队；满则丢弃计数；
+  - 低优先级 `log` 任务（prio 1，2048 字）4 KB 批量写 FatFs，`LOGxxxx.BIN` 每 4 MB 分段，
+    每 16 KB 或 flush 时 `f_sync`；新开机扫描最大编号新建文件；
+  - 12 字节记录头（magic `0x4C47`/version/type/timestamp_ms/length/flags）+ payload；
+    `Board_Log_ReadFile()` 回读；Shell `log info/write/flush/ls/dump/bench`；
+  - 上板验证：`log write test1` → `LOG0001.BIN` 17B；`log dump` 解析正确；
+    `log bench 1000` → 985 条接受 / 1140B 丢弃（约 4kHz 突发下环满）、`LOG0002.BIN` 74860B；
+    `heap` 空闲 19360B；编译 `text 89236 / data 41092 / bss 45680`。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
-- [ ] 阶段 1：未开始。
+- [~] 阶段 1：日志子系统（环形缓冲 + 批量落盘 + 手动/传感器 API）已完成；CPU 占用/串口对比
+  测量与 LVGL 数据显示待做（屏幕待换）。
 - [ ] 阶段 2：未开始。
 - [ ] 阶段 3：未开始。
 
@@ -153,16 +170,19 @@ Emm42 步进驱动 + HWT101 解析库。
   `Docs/CubeMX_Sync_2026-12-21.md`、比赛规则 docx。`Makefile` 只有 CubeMX 生成的日期行变化
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
-  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo 后）：
-  **text 83988、data 41092、bss 7668**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 27816 字节。
+  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
+  **text 89236、data 41092、bss 45680**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 19360 字节（log 任务栈 2048 字后）。
+- **SDIO 传输现状**：`Board_Sd` 当前用 `HAL_SD_ReadBlocks_IT/WriteBlocks_IT`，4-bit 24MHz；
+  `sdmount`、`sdtest` 通过。`HAL_SD_*_DMA` 每块收尾 NDTR=4 超时，未用于日志；DMA 通道/时钟/
+  优先级已配置，后续可切回。
 - 已静态验证：`Core/Src/can.c` 的 CAN1 GPIO 为 PD0/PD1；`Core/Inc/main.h` 有
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
   `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
   `DMA2_Stream5_IRQHandler`、`hdma_spi1_tx` 已链接进来。
 - 2026-12-25 主固件已上板：LED 最小系统测试通过；USART1 LetterShell 正常；LCD 背光/控制线
-  与 LVGL UI 对象已确认（屏幕显示效果待目视确认）；CAN1 已启动；SD 卡检测 present 但
-  SDIO init=no（`sdmount` 返回 `FR_NOT_READY=3`）待查；按键/LED、TIM1 波形等仍待验证。
+  与 LVGL UI 对象已确认；CAN1 已启动；SD 卡已换成 1GB 卡，`sdmount`/`sdtest` 通过（中断模式）；
+  日志子系统已验证。按键/LED、TIM1 波形等仍待验证。
   上板检查项见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 7 节。
 - 时钟：`.ioc` 的 PH0/PH1 仍是 HSE 8MHz 引脚，但 `RCC.PLLSourceVirtual` 未设置，实际 PLL 源
   仍是 HSI（`Core/Src/main.c` 生成 `RCC_PLLSOURCE_HSI`，PLLM=8）。本次未改，待用户确认。
@@ -182,9 +202,12 @@ Emm42 步进驱动 + HWT101 解析库。
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`shell`(prio 3, 2048 字) 任务；启动 CAN1；**不再创建 `lvgl` 任务** |
-| [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1；**不再创建 `lvgl` 任务** |
+| [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；当前 `HAL_SD_ReadBlocks_IT/WriteBlocks_IT`（4-bit 24MHz）读写、FatFs `disk_*`；SDIO DMA 通道已配但收尾 NDTR=4 未用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
+| [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
+| [BSP/Src/Board_ShellLog.c](BSP/Src/Board_ShellLog.c) | `log info/write/flush/ls/dump/bench`；`log write` 手动日志立即 flush，`log dump` 回读解析 |
+| [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 现状与限制 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
 | [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左侧 `(0,0)..(80,80)`（右半屏硬件拉扯），其余黑；Y 偏移 23；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
 | [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
@@ -249,18 +272,15 @@ Emm42 步进驱动 + HWT101 解析库。
 
 ### 阶段 1
 
-- 现状：SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)；[Board_Sd.c](BSP/Src/Board_Sd.c) 已有 512 B
-  乒乓缓冲的块级重叠；FatFs R0.16 开启 `FF_FS_REENTRANT=1`（FreeRTOS 互斥量）。
-- 方向候选：独立低优先级日志任务；生产者写入 SRAM 环形缓冲，消费者按块
-  （每块 512 B 的整数倍，优先 multi-block）用 FatFs 落盘；控制/解析任务只做短时入队；
-  文件预分配/分文件、延迟 `f_sync`，启动/停止/掉电策略；用 DWT 周期计数器或任务运行时间
-  统计验证 CPU 占用，和 USART DMA 传输方案做定量对比。
-- 注意：STM32F4 SDIO HAL 单 DMA 流没有硬件 DBM；用户说的「双 DMA」需要确认是指
-  SDIO TX/RX 两条流、还是两块缓冲的乒乓、还是别的，避免误解需求。
-- LVGL：加入 logo 图片（需用户提供素材/尺寸/格式）和数据展示（哪类数据、刷新率）；
-  刷屏不能阻塞日志任务，也不能被 SD 写入卡住导致 UI 卡顿。
-- 待确认：日志内容/格式/速率/保留策略、SD 卡容量与文件系统、掉电安全性要求、
-  「比串口传输 CPU 占用低」的测量基线。
+- 已完成：日志子系统 [Board_Log.c](BSP/Src/Board_Log.c) + [Docs/Logging.md](Docs/Logging.md)：
+  32KB SRAM 环形缓冲、低优先级 `log` 任务 4KB 批量、4MB 分段 `LOGxxxx.BIN`、手动/传感器 API、
+  `log dump` 回读；SDIO 4-bit 24MHz 中断/FIFO 模式；1GB 卡已上板验证。
+- 现状：SDIO DMA 路径未解决（每块收尾 NDTR=4）；`Board_Sd` 当前用 IT 模式。FatFs R0.16
+  `FF_FS_REENTRANT=1`（FreeRTOS 互斥量）。日志任务不阻塞传感器生产者。
+- 下一步：接入真实传感器（HWT101/编码器/光流）数据；用 DWT 周期计数器或任务运行时间统计
+  验证日志 CPU 占用，和 USART DMA 传输方案做定量对比；决定是否必须修 SDIO DMA。
+- LVGL：换屏后恢复数据 + logo 显示；刷屏不能阻塞日志任务。
+- 待确认：日志内容/格式/速率/保留策略、掉电安全要求、「比串口传输 CPU 占用低」的基线。
 
 ### 阶段 2
 
@@ -321,6 +341,8 @@ Emm42 步进驱动 + HWT101 解析库。
    Prescaler=0、Period=65535（约 2.56kHz）是否匹配 J1~J4 负载（标准舵机通常要 50Hz）。
 4. HWT101：USART2 波特率保持 115200 是否匹配模块默认；U14-8 VCC 硬件未连；何时绑定解析任务。
 5. 「双 DMA」具体含义（SDIO 双流 / 乒乓缓冲 / 其他）；日志频率、内容、掉电要求。
+   现状：日志已用「32KB 环形缓冲 + 4KB 批量 + 4MB 分段」，但 SDIO 传输是 **4-bit 24MHz 中断/FIFO**
+   （DMA 每块收尾剩 4 word 超时）；是否必须纯 DMA？日志 CPU 占用尚未用 DWT 定量测。
 6. logo 素材、数据展示的具体内容与刷新率；屏幕是否仍是 0.96" 80×160。
 7. 麦克纳姆轮/编码器/光流计型号与安装、控制周期与最高速度（HWT101 串口已确定 USART2）；
    `Model/KF`、`Model/Lqr` 空目录的用途。
@@ -339,11 +361,13 @@ Emm42 步进驱动 + HWT101 解析库。
 ## 8. 下一步（按顺序）
 
 1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；屏幕右半损坏
-   （硬件拉扯）、左半正常，已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23。剩余待验证/排查：
-   SDIO 初始化（`CD=yes` 但 `init=no`、`sdmount` 返回 3）、CAN1 实车、按键/LED、TIM1 四路波形；
+   （硬件拉扯）、左半正常，已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；
+   1GB microSD 已挂载、`sdtest` 通过、日志子系统已上板验证。剩余待验证/排查：
+   SDIO DMA 收尾 4 word 问题（当前用 IT 模式）、CAN1 实车、按键/LED、TIM1 四路波形；
    结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
-2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
+2. 阶段 1：日志工具函数已完成（`Board_Log` + `log` 命令，见 [Docs/Logging.md](Docs/Logging.md)）；
+   下一步接入真实传感器数据、加 CPU 占用/串口对比测量、决定是否修 SDIO DMA；LVGL 显示待换屏恢复。
 3. 阶段 2：光流计（建议轮趣/LC307，UART 19200 50Hz）→ HWT101 USART2 → 编码器/光流/陀螺仪
    接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
@@ -448,3 +472,20 @@ Emm42 步进驱动 + HWT101 解析库。
   对比，用户确认**左图正常、右图拉扯** → 右半屏硬件损伤导致，与缩放/Y 偏移无关（左图同样
   Y=23 正常）。默认 `BOARD_LOGO_SIDE` 改回 **0**（左侧健康半屏），Y 保持 23；编译并烧录
   `Verified OK`。右半屏无法软件修复。
+- **2026-12-25（1GB SD 卡 + FatFs 修通）**：用户装入 1GB microSD。`sdinfo`：CD=yes、SDSC、
+  1966080 块（约 960MB）；`sdmount` 初期失败。逐层排查：
+  1. 阻塞轮询 `HAL_SD_ReadBlocks` 读扇区 0/1 正常（0x55AA），说明卡/线/时钟 OK；
+  2. `HAL_SD_ReadBlocks_DMA`/`WriteBlocks_DMA` 每块收尾 NDTR=4、超时；1-bit/8MHz、
+     4-bit/8MHz、4-bit/24MHz 均复现；DMA 缓冲对齐 32、FIFO、优先级、SDIO IRQ 屏蔽均未解决；
+  3. 修正 `MX_DMA_Init()` 必须在 `MX_SDIO_SD_Init()` 之前、`HAL_SD_MspInit` 先开 DMA2 时钟、
+     DMA2 Stream3/6 优先级 5（高于 SDIO 6）；
+  4. `Board_Sd` 读/写改用 `HAL_SD_ReadBlocks_IT`/`WriteBlocks_IT`，4-bit/24MHz；
+     `sdmount` OK、`sdtest PASS`。
+  当前 SDIO DMA 未解决、未用于日志；后续可把 `StartRead/StartWrite` 切回 DMA。
+- **2026-12-25（FatFs 日志子系统）**：新增 `BSP/Src/Board_Log.c`、`BSP/Inc/Board_Log.h`、
+  `BSP/Src/Board_ShellLog.c`、`Docs/Logging.md`。32KB 环形缓冲 + 4KB 批量 + 4MB 分段
+  `LOGxxxx.BIN`，`log` 任务优先级 1、栈 2048 字；12B 记录头 + payload；`Board_Log_Write/WriteText/
+  WriteSensor/FlushWait/ReadFile`；Shell `log info/write/flush/ls/dump/bench`。
+  验证：`log write test1` 写 `LOG0001.BIN` 17B、`log dump` 正确；`log bench 1000` 接受 985 条、
+  丢弃 1140B（4kHz 突发）、`LOG0002.BIN` 74860B；`heap` 空闲 19360B；构建
+  text 89236 / data 41092 / bss 45680，无 warning。

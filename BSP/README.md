@@ -12,10 +12,11 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
 | 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；右半屏硬件拉扯、左半屏正常 |
-| SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
+| SD/FAT | SDIO 4-bit 24MHz，**当前中断/FIFO 模式**（DMA2 Stream3/6 已配但收尾剩 4 word 挂起），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
+| 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
-| Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu`，用于台架联调 |
+| Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu`，用于台架联调；`BSP/Src/Board_ShellLog.c` 提供 `log` 命令 |
 
 ### 引脚映射
 
@@ -50,14 +51,16 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
 - `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，左侧 `(0,0)..(80,80)` 显示、其余黑；`logo` 可切左/右/两侧。右半屏有硬件拉扯，默认放健康的左半屏。
 - `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
-- `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
+- `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、当前用 `HAL_SD_ReadBlocks_IT`/`WriteBlocks_IT` 的块级乒乓读写、FatFs `disk_*` 接口；DMA 通道已配但当前未用于传输。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
+- `BSP/Src/Board_Log.c` + `BSP/Inc/Board_Log.h`：日志子系统（32 KB 环形缓冲、4 KB 批量、4 MB 分段、手动/传感器 API、回读）。
+- `BSP/Src/Board_ShellLog.c`：`log info/write/flush/ls/dump/bench` 命令。
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
 - `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 解析器）。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 三个任务（不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务（不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
@@ -109,10 +112,12 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - FatFs 源码来自 `https://github.com/STMicroelectronics/stm32-mw-fatfs`，已复制到工程内 `OpenLib/FatFs`（R0.16）。
 - `ffconf.h`：LFN=2（线程安全情况下不能用 LFN=1 的静态缓冲）、`FF_FS_REENTRANT=1`、512B 扇区、无 RTC、无 exFAT。
 - FreeRTOS 互斥量通过 `ff_mutex_*` 提供，因此 Shell 命令和以后其他任务访问 FatFs 是串行化的。
-- `disk_read/disk_write` 每次用一块 512B 对齐的 SRAM 缓冲做 DMA；两块缓冲乒乓使用：
-  - 读：当前块 DMA 完成后立刻启动下一块，同时 CPU 拷贝当前块到 FatFs 目标；
-  - 写：当前块 DMA 期间 CPU 准备下一块，DMA 完成后等待卡回到 transfer 状态再发下一块。
-  - 这是块级乒乓 + CPU memcpy 重叠；F4 的 SDIO HAL 单 DMA 流不支持硬件 DBM 双缓冲，没有假称硬件双缓冲。
+- **当前传输是 SDIO 中断/FIFO 模式**（4-bit、24MHz）：`Board_Sd` 用两块 512B SRAM 缓冲做块级乒乓，`HAL_SD_ReadBlocks_IT` / `HAL_SD_WriteBlocks_IT` 搬运：
+  - 读：当前块完成后立刻启动下一块，同时 CPU 拷贝当前块到 FatFs 目标；
+  - 写：当前块发送期间 CPU 准备下一块，完成后等待卡回到 transfer 状态再发下一块。
+- **SDIO DMA 当前不可用**：`HAL_SD_ReadBlocks_DMA` / `WriteBlocks_DMA` 能启动并搬完 124/128 个 word，但每块收尾剩 4 个 word（NDTR=4）后超时；1-bit/8MHz、4-bit/8MHz、4-bit/24MHz 均复现，轮询与 IT 模式正常。已排查/修正：`MX_DMA_Init()` 需在 `MX_SDIO_SD_Init()` 之前、`HAL_SD_MspInit` 先开 DMA2 时钟、SDIO DMA 中断优先级高于 SDIO、DMA FIFO/对齐等。DMA 通道仍保留，修好后可把 `StartRead/StartWrite` 切回并复用日志模块。详见 [Docs/Logging.md](../Docs/Logging.md)。
+- 1 GB microSD（FAT，960 MB 可用）已上板验证：`sdmount` 成功、`sdtest` PASS。
+- 上电没插卡不会卡死；启动时挂载失败后，在 Shell 输入 `sdmount` 重挂载。
 - 上电没插卡不会卡死；启动时挂载失败后，在 Shell 输入 `sdmount` 重挂载。
 - 工程内 `OpenLib/FatFs` 保持上游源码未改；配置和 diskio 都在工程 BSP 内。
 - 当前未启用 exFAT（`FF_FS_EXFAT=0`），SD 卡需为 FAT16/FAT32；如需 exFAT 在 `BSP/Inc/ffconf.h` 打开并重新评估 flash/RAM。
@@ -121,8 +126,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 - 默认 115200 8N1，`Shell` 使用 512B 输入缓冲。
 - RX 每字节中断放入 StreamBuffer；TX 通过 USART1 DMA 发送，并用静态 SRAM 缓冲分块，避免 CCMRAM 任务栈被 DMA 访问。
-- 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`ls [path]`、`cd <path>`、`heap`，
-  以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
+- 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`sdblk`（阻塞读扇区 0/1 诊断）、`ls [path]`、`cd <path>`、`heap`，
+  `log info/write/flush/ls/dump/bench`，以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
 - `sdtest` 会在 SD 根目录写 `0:/sdtest.txt` 并校验读回，是硬件验证命令。
 - 本工程所有 `argc/argv` 风格命令必须用 `SHELL_TYPE_CMD_MAIN`；`SHELL_TYPE_CMD_FUNC`
   是给「按类型解析参数」的 C 函数用的。之前 `ls/cd` 用了 FUNC，带参数时会把字符串
@@ -206,8 +211,9 @@ make -j8
 - `build/Mangguo.hex`
 - `build/Mangguo.bin`
 
-当前构建结果（`arm-none-eabi-size`，2026-12-21 新板引脚同步 + SPI1_TX DMA 后）：
-text 268696、data 41240、bss 47760，CCM 中另有 40KB FreeRTOS heap。LetterShell 上游的
+当前构建结果（`arm-none-eabi-size`，2026-12-25 日志子系统加入后）：
+text 89236、data 41092、bss 45680，CCM 中另有 40KB FreeRTOS heap（空闲约 19.3KB）。
+`text` 已包含日志命令与 `sdblk` 诊断；LVGL 未链接。LetterShell 上游的
 strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
 
 ## CubeMX 重新生成后的检查清单
@@ -249,10 +255,12 @@ exit
 2. `Core/Src/sdio.c`
    - `HAL_SD_Init` / `HAL_SD_ConfigWideBusOperation` 失败时改为 `return`，不要 `Error_Handler()`；
      没插卡时不能死机。PA15 卡检测在 `USER CODE BEGIN SDIO_Init 0` 中，CubeMX 会保留。
+   - 当前 `ClockDiv=0`（24MHz）、4-bit；`HAL_SD_MspInit` 的 USER CODE 里先 `__HAL_RCC_DMA2_CLK_ENABLE()`；
+     否则 DMA 流寄存器写入可能被忽略。`HAL_SD_ReadBlocks_DMA` 在本板仍收尾挂起，当前 `Board_Sd` 用 IT 模式。
 3. `Core/Src/main.c`
    - USER CODE 2 中保留 `App_Init(); vTaskStartScheduler();`；SysInit 中保留 `Board_EarlyInit();`。
-   - 如果 CubeMX 把 `MX_DMA_Init()` 排到 SDIO 初始化之后，`Board_EarlyInit()` 已提前打开 DMA2 时钟；
-     但保持 `MX_DMA_Init()` 在外设初始化之前更清晰。
+   - 生成后 `MX_DMA_Init()` 通常排在 `MX_SDIO_SD_Init()` 之后；本工程手工把它移到 `MX_GPIO_Init()` 之后、
+     SDIO 之前（DMA2 时钟必须先开，HAL_SD_MspInit 才能正确写 DMA 流）；重新生成后检查顺序。
 4. `STM32F407VETx_FLASH.ld`
    - 保留 `.shell_command` 输出段以及 `_shell_command_start/_shell_command_end`，否则 LetterShell
      找不到 `SHELL_EXPORT_CMD` 命令。

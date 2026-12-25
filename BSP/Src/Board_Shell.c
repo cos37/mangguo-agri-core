@@ -3,6 +3,7 @@
 #include "Board_Console.h"
 #include "Board_Storage.h"
 #include "Board_Sd.h"
+#include "sdio.h"
 #include "shell.h"
 #include "ff.h"
 #include "FreeRTOS.h"
@@ -70,9 +71,41 @@ static int Shell_CmdSdMount(int argc, char *argv[])
     return 0;
 }
 
+static int Shell_CmdSdBlk(int argc, char *argv[])
+{
+    static uint8_t buf[512] __attribute__((aligned(4)));
+    HAL_StatusTypeDef st;
+    uint32_t t0;
+    uint32_t i;
+    uint32_t sector;
+
+    (void)argc;
+    (void)argv;
+    (void)Board_Sd_TryInit();
+    for (sector = 0U; sector < 2U; sector++)
+    {
+        t0 = HAL_GetTick();
+        st = HAL_SD_ReadBlocks(&hsd, buf, sector, 1U, 2000U);
+        shellPrint(&s_shell, "sdblk sec=%lu st=%d state=%u err=0x%lx t=%lums bytes=",
+                   (unsigned long)sector, (int)st, (unsigned)hsd.State,
+                   (unsigned long)hsd.ErrorCode,
+                   (unsigned long)(HAL_GetTick() - t0));
+        if (st == HAL_OK)
+        {
+            for (i = 0U; i < 8U; i++)
+            {
+                shellPrint(&s_shell, "%02X", (unsigned)buf[i]);
+            }
+            shellPrint(&s_shell, " ..510=%02X%02X", (unsigned)buf[510], (unsigned)buf[511]);
+        }
+        shellPrint(&s_shell, "\r\n");
+    }
+    return 0;
+}
+
 static int Shell_CmdSdTest(int argc, char *argv[])
 {
-    static const char payload[] = "Mangguo SDIO DMA ping-pong + FatFs test\r\n";
+    static const char payload[] = "Mangguo SDIO IT FIFO ping-pong + FatFs test\r\n";
     char readback[sizeof(payload)] = {0};
     FIL file;
     UINT written = 0;
@@ -166,6 +199,9 @@ SHELL_EXPORT_CMD(
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     sdtest, Shell_CmdSdTest, write and verify 0:/sdtest.txt);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    sdblk, Shell_CmdSdBlk, blocking read of SD sectors 0/1 (diagnostic));
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     ls, Shell_CmdLs, list a FatFs directory);

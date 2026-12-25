@@ -1,12 +1,17 @@
 // ---------------------------------------------------------------------------
 // SDIO card driver + FatFs diskio backend.
 //
-// Two 512-byte bounce buffers are used in a ping-pong pipeline:
-//   read : DMA next sector into the other buffer while CPU copies the
-//          completed sector out to FatFs.
-//   write: CPU copies the next sector into the other buffer while DMA sends
-//          the current one; the card is waited to return to transfer state
-//          before the next CMD.
+// Current transport: SDIO interrupt/FIFO mode (HAL_SD_ReadBlocks_IT /
+// HAL_SD_WriteBlocks_IT), 4-bit bus at 24MHz, 512-byte bounce buffers.
+// Two buffers are still used as a block-level ping-pong pipeline:
+//   read : start the next sector while the CPU copies the completed sector.
+//   write: stage the next sector while the current one is on the wire.
+//
+// The SDIO DMA path (DMA2 Stream3/6) is configured and initialized, but on
+// this board/card HAL_SD_*_DMA transfers repeatedly stalled with the last
+// 4 words untransferred (NDTR=4) and timed out, while polling and IT mode
+// both work. IT mode is therefore the working transport until the DMA
+// completion issue is solved; see Docs/Logging.md.
 // DMA requires 512-byte buffers aligned to 4 bytes (SDIO FIFO is 32-bit).
 // ---------------------------------------------------------------------------
 #include "Board_Sd.h"
@@ -24,7 +29,7 @@
 #define BOARD_SD_TRANSFER_TIMEOUT  pdMS_TO_TICKS(1000U)
 #define BOARD_SD_READY_TIMEOUT     pdMS_TO_TICKS(1000U)
 
-static uint8_t s_sd_buf[2][BOARD_SD_BLOCK_SIZE] __attribute__((aligned(4)));
+static uint8_t s_sd_buf[2][BOARD_SD_BLOCK_SIZE] __attribute__((aligned(32)));
 static SemaphoreHandle_t s_sd_done = NULL;
 static volatile uint8_t s_sd_ready = 0;
 static volatile uint8_t s_card_removed = 0;
@@ -180,9 +185,11 @@ static uint8_t Board_Sd_WaitDone(void)
     if (xSemaphoreTake(s_sd_done, BOARD_SD_TRANSFER_TIMEOUT) != pdTRUE)
     {
         (void)HAL_SD_Abort(&hsd);
+        HAL_NVIC_EnableIRQ(SDIO_IRQn);
         Board_Sd_MarkError();
         return 0;
     }
+    HAL_NVIC_EnableIRQ(SDIO_IRQn);
     if (hsd.ErrorCode != HAL_SD_ERROR_NONE)
     {
         Board_Sd_MarkError();
@@ -211,7 +218,7 @@ static uint8_t Board_Sd_StartRead(uint32_t sector, uint8_t *buf)
 {
     Board_Sd_DrainDone();
     hsd.ErrorCode = HAL_SD_ERROR_NONE;
-    if (HAL_SD_ReadBlocks_DMA(&hsd, buf, sector, 1U) != HAL_OK)
+    if (HAL_SD_ReadBlocks_IT(&hsd, buf, sector, 1U) != HAL_OK)
     {
         Board_Sd_MarkError();
         return 0;
@@ -223,7 +230,7 @@ static uint8_t Board_Sd_StartWrite(uint32_t sector, uint8_t *buf)
 {
     Board_Sd_DrainDone();
     hsd.ErrorCode = HAL_SD_ERROR_NONE;
-    if (HAL_SD_WriteBlocks_DMA(&hsd, buf, sector, 1U) != HAL_OK)
+    if (HAL_SD_WriteBlocks_IT(&hsd, buf, sector, 1U) != HAL_OK)
     {
         Board_Sd_MarkError();
         return 0;
