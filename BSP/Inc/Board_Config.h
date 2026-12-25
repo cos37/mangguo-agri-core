@@ -42,7 +42,9 @@
 #define BOARD_LCD_MADCTL        0xA8U   // landscape 270deg, MY|MV|RGB
 #endif
 #endif
-#define BOARD_LCD_INVERSION     0x21U   // this panel is normally-black
+// 0x20 = INVOFF, 0x21 = INVON. On this panel 0x21 made white show as black
+// (verified with lcdtest fill white), so keep inversion off.
+#define BOARD_LCD_INVERSION     0x20U
 
 // Fat-fish logo on the half-screen display: 0=left half, 1=right half,
 // 2=both halves. "both" is the safe default until the healthy half is known;

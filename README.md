@@ -94,7 +94,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **TOF 口未定**：底板 H4/H5/H6 三个 6P 排母的 pin5/pin6 复用为 INT/SHUT，但实际插
   TOF 的口尚未确认，固件先不占用这些 GPIO（PB0 已从输出列表中移除）。
 - **屏幕半坏临时方案**：屏幕一半损坏，停用 LVGL（任务不创建、库从链接中移除），
-  直接写 ST7735S：黑底 + 80×80 大肥鱼正面 logo 填满屏幕一侧/两侧。`logo left|right|both`
+  直接写 ST7735S：白底 + 80×80 大肥鱼正面 logo 填满屏幕一侧/两侧。`logo left|right|both`
   可在 Shell 里切换，`logo` 默认按 `BOARD_LOGO_SIDE`（当前 2=两侧）。测屏命令 `lcdtest` 保留。
 - **内存分区**：FreeRTOS heap 放 CCMRAM；SD 乒乓缓冲、Console DMA 缓冲放主 SRAM
   （DMA 不能访问 CCM）；LVGL 已停用，不再占用 draw buffer。
@@ -173,7 +173,7 @@ mingw32-make -C Test/led_blink
 ### 大肥鱼 logo（屏幕半侧）
 
 屏幕一半损坏时的临时显示：正面视图从 `资料/肥鱼图.png` 最左侧面板裁出，补成 1:1 后缩到
-80×80 RGB565，填满 160×80 横屏的一半；黑底、其余半侧留黑。图像生成脚本：
+80×80 RGB565，填满 160×80 横屏的一半；白底、其余半侧保持白色。图像生成脚本：
 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，预览：
 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。LVGL 任务已停用，开机由 `logo`
 任务直接写 LCD；Shell 里 `logo [left|right|both]` 可切换显示侧，`lcdtest` 可做纯色/彩条/棋盘格

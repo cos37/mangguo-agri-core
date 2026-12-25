@@ -48,7 +48,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Init.c`：最早的板级引脚初始化（在 CubeMX 外设初始化之前，包含 PA15）。
 - `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制、阻塞填充/图片/诊断函数。
 - `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
-- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：大肥鱼正面 80×80 RGB565 logo 及半屏显示（黑底、左/右/两侧）。
+- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：大肥鱼正面 80×80 RGB565 logo 及半屏显示（白底、左/右/两侧）。
 - `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
 - `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
@@ -71,12 +71,12 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 ## 屏幕 / logo（LVGL 已停用）
 
-- 屏幕一半受热/硬件损坏后，改用「黑底 + 80×80 大肥鱼正面 logo」临时显示：`BSP/Src/Board_Logo.c`
-  调用 `Board_Lcd_Init()` → 黑屏 → 左/右/两侧画 `board_logo_rgb565` → 开背光。Logo 是
+- 屏幕一半受热/硬件损坏后，改用「白底 + 80×80 大肥鱼正面 logo」临时显示：`BSP/Src/Board_Logo.c`
+  调用 `Board_Lcd_Init()` → 白屏 → 左/右/两侧画 `board_logo_rgb565` → 开背光。Logo 是
   `资料/肥鱼图.png` 最左侧正面视图，裁成 499×499（含白边）后缩到 80×80 RGB565；生成脚本
   `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
 - `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 2=两侧（好的一半未知）；Shell 命令
-  `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。黑底以外的半侧保持全黑。
+  `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。未画 logo 的半侧保持白色背景。
 - **LVGL 当前完全停用**：`App.c` 不再创建 `lvgl` 任务，`Board_Lvgl.c` 无调用者，LVGL 库已被
   链接器移除（`nm` 无 `lv_*`/`Board_Lvgl` 符号）。实测 text 从 270,944 降到 83,600，
   FreeRTOS heap 空闲从约 15.4KB 升到约 27.8KB。以下 LVGL 说明保留给以后换屏恢复。
@@ -86,7 +86,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
   旋转配置集中在 `BSP/Inc/Board_Config.h` 的 `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、
   1=横屏 90°（0x68/1,26，实机上下颠倒）、2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前）；
   若画面上下颠倒，在 1 和 3 之间切换即可。
-- 初始化序列中的 `0x21` 为反显，符合该常黑面板；如果颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
+- 反显设置：`BOARD_LCD_INVERSION` 现为 `0x20`（INVOFF）。实测 `0x21`（INVON）会让白色显示成黑色
+  （`lcdtest fill white` 全黑）；改 0x20 后白底/白字正常。若颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
 - LVGL（恢复时）使用 16-bit RGB565、两个 160×20 draw buffer，`flush_cb` 通过 DMA 传输并在
   ISR 中调用 `lv_disp_flush_ready()`；UI 定时器每 500ms 更新 SD 状态和 heap；tick 用
   `LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。

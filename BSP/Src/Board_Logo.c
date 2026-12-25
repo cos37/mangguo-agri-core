@@ -19,7 +19,7 @@ void Board_Logo_Show(uint8_t side)
 {
     Board_Lcd_Init();              // panel init + backlight on
     Board_Lcd_SetBacklight(0U);    // keep the panel dark while the GRAM is cleared
-    (void)Board_Lcd_FillScreen(0x0000U);
+    (void)Board_Lcd_FillScreen(0xFFFFU);   // white background for the logo card
 
     if ((side == 0U) || (side == 2U))
     {

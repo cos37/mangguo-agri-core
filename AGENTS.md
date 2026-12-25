@@ -102,14 +102,18 @@ Emm42 步进驱动 + HWT101 解析库。
   - 源图 `D:\micor_process_prj\资料\肥鱼图.png`，正面视图取最左侧面板（x=81..450, y=97..595），
     补成 499×499 后缩到 80×80 RGB565；生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，
     预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)，数据在 `BSP/Src/Board_LogoImage.c`。
-  - 新增 `Board_Logo`（黑底 + 80×80 logo，左/右/两侧）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
+  - 新增 `Board_Logo`（白底 + 80×80 logo，左/右/两侧）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
     `lvgl` 任务，改为 `logo` 任务（画完退出）；`Board_Lvgl.c`/LVGL 库无调用者，链接器已移除
     （`nm` 无 `lv_*`/`Board_Lvgl` 符号）。
   - 默认 `BOARD_LOGO_SIDE=2` 两侧（好的一半未知）；Shell `logo [left|right|both]` 可即时切换；
-    黑底、logo 填满 80×80 半屏；`lcdtest` 保留作纯色/彩条/分频诊断。
+    白底、logo 填满 80×80 半屏；`lcdtest` 保留作纯色/彩条/分频诊断。
   - 编译：text 83600 / data 41092 / bss 7668（LVGL 移除前 270944 / 54488）；ST-Link 烧录
     `Verified OK`；`heap` 空闲 27816 字节（此前约 15424）；`logo left/right/both` 命令响应正常。
     目前默认两侧都画，待用户确认好的一半是左还是右、画面是否满意。
+- [x] 2026-12-25 **屏幕颜色/反显修正**：用户反馈“背景是白色，屏幕上是黑色”。执行
+  `lcdtest fill white` 实测全黑，确认 `BOARD_LCD_INVERSION=0x21`（INVON）反了；改为
+  **0x20（INVOFF）**，logo 背景由黑改白（`Board_Logo_Show` 先填 `0xFFFF`）。已编译（size 不变）
+  并烧录 `Verified OK`；待用户确认白底/颜色正常。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -160,7 +164,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
-| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 半屏大肥鱼 logo：黑底 + 80×80 RGB565 正面视图，左/右/两侧；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
+| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 半屏大肥鱼 logo：白底 + 80×80 RGB565 正面视图，左/右/两侧；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
 | [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
@@ -397,3 +401,7 @@ Emm42 步进驱动 + HWT101 解析库。
   `logo [left|right|both]`、`lcdtest` 保留；默认两侧都画，待确认好的一半和画面。
   生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)、预览
   [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。
+- **2026-12-25（屏幕反显/白底修正）**：用户反馈白底显示成黑色。`lcdtest fill white` 实测全黑，
+  确认面板反显设置错误：`BOARD_LCD_INVERSION` 由 `0x21`（INVON）改为 **`0x20`（INVOFF）**；
+  `Board_Logo_Show` 背景由黑色 `0x0000` 改为白色 `0xFFFF`。重新编译（text 83600 不变）并
+  烧录 `Verified OK`，待用户确认颜色；布局仍为白底 + 80×80 大肥鱼 logo（默认两侧）。
