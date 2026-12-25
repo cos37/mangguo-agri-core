@@ -3,6 +3,7 @@
 // redrawing the fat-fish logo on the left/right/both halves. With LVGL stopped
 // these write the panel directly; `logo` restores the normal display.
 #include "Board_Shell.h"
+#include "Board_Config.h"
 #include "Board_Lcd.h"
 #include "Board_Logo.h"
 #include "shell.h"
@@ -41,7 +42,7 @@ static void Lcd_Usage(Shell *shell)
 {
     shellPrint(shell,
                "lcdtest fill <white|black|red|green|blue|yellow|cyan|magenta|gray|0xRRRR>\r\n"
-               "lcdtest bars | checker | init\r\n"
+               "lcdtest bars | checker | orient | init\r\n"
                "lcdtest speed <2|4|8|16>   (SPI1 prescaler, /2=42MHz)\r\n"
                "logo [left|right|both]     redraw the fat-fish logo\r\n");
 }
@@ -86,6 +87,24 @@ static int Shell_CmdLcdTest(int argc, char **argv)
     {
         shellPrint(shell, "lcdtest: checker %s\r\n",
                    Board_Lcd_DrawCheckerboard() ? "OK" : "FAIL");
+        return 0;
+    }
+
+    if (strcmp(argv[1], "orient") == 0)
+    {
+        /* Blue background, black block at (0,0), white block at the opposite
+         * corner. Used to identify display orientation and the healthy half. */
+        const uint16_t marker = 20U;
+        uint16_t wx = (uint16_t)(BOARD_LCD_WIDTH - marker);
+        uint16_t wy = (uint16_t)(BOARD_LCD_HEIGHT - marker);
+
+        (void)Board_Lcd_FillScreen(0x001FU);                 /* blue */
+        (void)Board_Lcd_FillRect(0U, 0U, marker, marker, 0x0000U); /* black */
+        (void)Board_Lcd_FillRect(wx, wy, marker, marker, 0xFFFFU); /* white */
+        shellPrint(shell,
+                   "lcdtest: orient blue bg, black @ (0,0), white @ (%u,%u) [%ux%u]\r\n",
+                   (unsigned)(BOARD_LCD_WIDTH - 1U), (unsigned)(BOARD_LCD_HEIGHT - 1U),
+                   (unsigned)BOARD_LCD_WIDTH, (unsigned)BOARD_LCD_HEIGHT);
         return 0;
     }
 

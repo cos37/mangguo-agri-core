@@ -199,7 +199,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `can` | CAN1 状态与 TEC/REC/LEC/BOFF |
 | `imu test` / `imu decode <11 hex>` | HWT101 解析器自测 |
 | `logo [left\|right\|both]` | 重画大肥鱼 logo，可指定左侧/右侧/两侧 |
-| `lcdtest fill <color>` / `bars` / `checker` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、面板重初始化、SPI 分频 |
+| `lcdtest fill <color>` / `bars` / `checker` / `orient` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、方向角标、面板重初始化、SPI 分频 |
 
 完整命令表见 [BSP/README.md](BSP/README.md#shell-测试指令board_shelltestc)。
 

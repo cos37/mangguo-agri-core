@@ -35,6 +35,10 @@ void Board_Lcd_SetTxDoneHook(Board_Lcd_TxDoneHook_t hook);
 uint8_t Board_Lcd_DrawImage(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                             const uint8_t *data);
 
+// Blocking solid-colour rectangle (RGB565, panel byte order handled here).
+uint8_t Board_Lcd_FillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                           uint16_t rgb565);
+
 // Diagnostic helpers used by the `lcdtest` / `logo` shell commands. They use
 // blocking SPI transfers and take the LCD bus semaphore.
 uint8_t Board_Lcd_FillScreen(uint16_t rgb565);

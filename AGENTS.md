@@ -113,7 +113,12 @@ Emm42 步进驱动 + HWT101 解析库。
 - [x] 2026-12-25 **屏幕颜色/反显修正**：用户反馈“背景是白色，屏幕上是黑色”。执行
   `lcdtest fill white` 实测全黑，确认 `BOARD_LCD_INVERSION=0x21`（INVON）反了；改为
   **0x20（INVOFF）**，logo 背景由黑改白（`Board_Logo_Show` 先填 `0xFFFF`）。已编译（size 不变）
-  并烧录 `Verified OK`；待用户确认白底/颜色正常。
+  并烧录 `Verified OK`；白底/颜色待 `lcdtest orient` 一并确认。
+- [x] 2026-12-25 **方向确认测试**：用户反馈不清楚屏幕方向，要求 `(0,0)` 黑、对角白、其余蓝。
+  新增 `Board_Lcd_FillRect` 与 `lcdtest orient`：蓝底 + 逻辑 `(0,0)` 黑 20×20 + 对角
+  `(159,79)` 白 20×20（当前横屏 160×80；若按面板原生竖屏 80×160 应切 rotation 0 再画）。
+  编译 text 83988 / data 41092 / bss 7668，烧录 `Verified OK`；**当前屏幕是 orient 图案**，
+  等待用户报告黑/白块实际方位与好的一半；之后用 `logo` 恢复或按结果调整方向。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -132,7 +137,7 @@ Emm42 步进驱动 + HWT101 解析库。
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo 后）：
-  **text 83600、data 41092、bss 7668**（LVGL 移除前为 270944 / 41240 / 54488）。
+  **text 83988、data 41092、bss 7668**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 27816 字节。
 - 已静态验证：`Core/Src/can.c` 的 CAN1 GPIO 为 PD0/PD1；`Core/Inc/main.h` 有
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
@@ -405,3 +410,7 @@ Emm42 步进驱动 + HWT101 解析库。
   确认面板反显设置错误：`BOARD_LCD_INVERSION` 由 `0x21`（INVON）改为 **`0x20`（INVOFF）**；
   `Board_Logo_Show` 背景由黑色 `0x0000` 改为白色 `0xFFFF`。重新编译（text 83600 不变）并
   烧录 `Verified OK`，待用户确认颜色；布局仍为白底 + 80×80 大肥鱼 logo（默认两侧）。
+- **2026-12-25（方向角标测试）**：用户不清楚屏幕方向，要求 `(0,0)` 黑、对角白、其余蓝。
+  新增 `Board_Lcd_FillRect` 与 `lcdtest orient`（蓝底、逻辑 `(0,0)` 黑 20×20、`(159,79)`
+  白 20×20；当前横屏 160×80）。编译 text 83988 / data 41092 / bss 7668，烧录 `Verified OK`；
+  当前屏幕停在 orient 图案，等待用户报告黑/白块实际方位、哪半是好的，再决定 logo 方向/侧。

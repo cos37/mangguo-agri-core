@@ -92,8 +92,10 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
   ISR 中调用 `lv_disp_flush_ready()`；UI 定时器每 500ms 更新 SD 状态和 heap；tick 用
   `LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。
 - 屏幕诊断命令（LetterShell）：`lcdtest fill <white|black|red|green|blue|yellow|cyan|magenta|gray|0xRRRR>`、
-  `lcdtest bars`、`lcdtest checker`、`lcdtest init`、`lcdtest speed <2|4|8|16>`（SPI1 分频，
-  /2=42MHz）；`logo` 重画大肥鱼。当前 LVGL 没运行，测试后直接 `logo` 恢复。
+  `lcdtest bars`、`lcdtest checker`、`lcdtest orient`、`lcdtest init`、`lcdtest speed <2|4|8|16>`
+  （SPI1 分频，/2=42MHz）；`logo` 重画大肥鱼。当前 LVGL 没运行，测试后直接 `logo` 恢复。
+  `lcdtest orient` 画蓝底 + 逻辑 `(0,0)` 黑色 20×20 + 对角 `(W-1,H-1)` 白色 20×20，
+  用于确认屏幕方向/哪半是好的（当前横屏 160×80，白块在 140..159, 60..79）。
   诊断用途：全屏纯色仍有黑斑/条纹 → 面板/FPC/背光硬件；降 SPI 频率后条纹消失 → 信号/时序；
   纯色正常仅 UI 花 → LVGL/刷新问题。
 

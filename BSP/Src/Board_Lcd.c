@@ -304,6 +304,43 @@ uint8_t Board_Lcd_FillScreen(uint16_t rgb565)
     return ok;
 }
 
+uint8_t Board_Lcd_FillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                           uint16_t rgb565)
+{
+    uint16_t row;
+    uint16_t i;
+    uint16_t wire = Board_Lcd_ColorToWire(rgb565);
+
+    if ((w == 0U) || (h == 0U) ||
+        (((uint32_t)x + (uint32_t)w) > BOARD_LCD_WIDTH) ||
+        (((uint32_t)y + (uint32_t)h) > BOARD_LCD_HEIGHT))
+    {
+        return 0U;
+    }
+
+    for (i = 0U; i < w; i++)
+    {
+        s_test_line[i] = wire;
+    }
+    Board_Lcd_BusAcquire();
+    if (!Board_Lcd_SetWindow(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U)))
+    {
+        Board_Lcd_BusRelease();
+        return 0U;
+    }
+    for (row = 0U; row < h; row++)
+    {
+        if (Board_Lcd_SendData((const uint8_t *)s_test_line,
+                               (uint16_t)(w * 2U)) != HAL_OK)
+        {
+            Board_Lcd_BusRelease();
+            return 0U;
+        }
+    }
+    Board_Lcd_BusRelease();
+    return 1U;
+}
+
 uint8_t Board_Lcd_DrawImage(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                             const uint8_t *data)
 {
