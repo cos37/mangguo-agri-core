@@ -63,5 +63,7 @@ STM32_Programmer_CLI -c port=SWD -w Test/led_blink/build/led_blink.hex -v -rst
 ## 备注
 
 - 本测试的 PC13 配置与主固件 `Core/Src/gpio.c` 中的 `LED2` 一致（输出、初值低）。
-- 2026-12-25 本机未检测到 ST-Link/CMSIS-DAP，只完成了编译和符号/反汇编检查；
-  连接探针后可按上面命令烧录并观察。
+- **2026-12-25 已上板验证**：使用 ST-Link（V2J37S7，`VID_0483:PID_3748`）通过
+  `./flash.sh --no-build -f Test/led_blink/build/led_blink.elf` 烧录，`Verified OK`、
+  返回 0；随后用 SWD 读 `GPIOC->ODR`（`0x40020814`），多次采样在 `0x00000000` 与
+  `0x00002000`（bit13）之间变化，确认 PC13 在翻转；目标已复位运行，LED2 按约 1Hz 闪烁。

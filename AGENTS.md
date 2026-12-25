@@ -79,7 +79,10 @@ Emm42 步进驱动 + HWT101 解析库。
 - [x] 已提交一版 git（中文提交信息，见 `git log -1`）。
 - [x] 2026-12-25 添加核心板 LED 闪烁测试 [Test/led_blink](Test/led_blink/README.md)：
   裸机（无 HAL/RTOS）配置 PC13=LED2，以 1Hz（500ms 亮/500ms 灭）闪烁；编译通过
-  （text 816 / data 12 / bss 1564）；本机未检测到 ST-Link/CMSIS-DAP，**尚未烧录上板**。
+  （text 816 / data 12 / bss 1564）。
+- [x] 2026-12-25 **LED 测试已上板验证**：ST-Link（V2J37S7）烧录 `Verified OK`；SWD 读
+  `GPIOC->ODR`（`0x40020814`）多次采样在 `0x00000000` / `0x00002000`（bit13）之间变化，
+  确认 PC13 翻转；目标复位运行中（当前板上跑的是 LED 测试固件，测完需重烧主固件）。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -102,7 +105,8 @@ Emm42 步进驱动 + HWT101 解析库。
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
   `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
   `DMA2_Stream5_IRQHandler`、`hdma_spi1_tx` 已链接进来。
-- **尚未上板验证**（本机无板）；上板检查项见
+- 核心板 LED 最小系统测试已上板通过（见上）；主固件的 LCD 背光/刷屏、CAN1 PD0/PD1、SD、
+  按键/LED、TIM1 波形**尚未上板验证**。上板检查项见
   [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 7 节。
 - 时钟：`.ioc` 的 PH0/PH1 仍是 HSE 8MHz 引脚，但 `RCC.PLLSourceVirtual` 未设置，实际 PLL 源
   仍是 HSI（`Core/Src/main.c` 生成 `RCC_PLLSOURCE_HSI`，PLLM=8）。本次未改，待用户确认。
@@ -273,8 +277,9 @@ Emm42 步进驱动 + HWT101 解析库。
 
 ## 8. 下一步（按顺序）
 
-1. 核心板 bring-up：连接 ST-Link/CMSIS-DAP 后，按 [Test/led_blink/README.md](Test/led_blink/README.md)
-   烧录 LED 闪烁测试（PC13，1Hz）并确认最小系统；测完重新烧回主固件。
+1. 核心板 bring-up：LED 闪烁测试已通过（2026-12-25，PC13 1Hz；ST-Link 烧录 + SWD 验证）；
+   注意当前板上是测试固件，确认 LED 后重新烧回主固件：`./flash.sh` 或 `./flash.sh --no-build`
+   （详见 [Test/led_blink/README.md](Test/led_blink/README.md)）。
    之后上板验证本次硬件同步（LCD 背光/刷屏、CAN1 PD0/PD1、SD、按键/LED、TIM1 四路波形）；
    把结果/问题写入本文件；如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
@@ -329,6 +334,6 @@ Emm42 步进驱动 + HWT101 解析库。
 - **2026-12-25（核心板 LED 测试）**：新增 `Test/led_blink/`：独立裸机程序（无 HAL/RTOS/LVGL），
   只配 GPIOC PC13 为推挽输出，高电平点亮，SysTick 500ms 延时，1Hz 闪烁；编译通过
   （text 816 / data 12 / bss 1564），反汇编确认 RCC AHB1ENR.GPIOCEN、PC13 输出与 BSRR 翻转。
-  本机无 ST-Link/CMSIS-DAP（OpenOCD 报 open failed），未能烧录上板；`flash.sh --dry-run` 验证
-  `--no-build -f Test/led_blink/build/led_blink.elf` 命令可用。烧录说明见
-  [Test/led_blink/README.md](Test/led_blink/README.md)。
+  随后 ST-Link（V2J37S7，`VID_0483:PID_3748`）烧录成功（`Verified OK`，exit 0）；SWD 读
+  `GPIOC->ODR`（`0x40020814`）采样到 `0x00000000` / `0x00002000` 交替，确认 PC13 翻转，
+  目标复位运行中。烧录与验证说明见 [Test/led_blink/README.md](Test/led_blink/README.md)。
