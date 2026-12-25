@@ -95,6 +95,11 @@ Emm42 步进驱动 + HWT101 解析库。
   进度条、SD/heap 底栏左右）。实机确认 rotation 1（MADCTL 0x68）上下颠倒，已改为
   **rotation 3（MADCTL 0xA8）**（即再转 180°），用户确认方向正常；已重新编译并烧录
   （`Verified OK`），PA6 背光/UI 对象正常，shell 正常。
+- [~] 2026-12-25 屏幕条纹/黑斑排查：用户反馈处理板子时屏幕出现条纹+大块黑斑，怀疑余热影响。
+  已新增 `lcdtest` 诊断命令（`BSP/Src/Board_ShellLcdTest.c`、`Board_Lcd` 全屏纯色/彩条/棋盘格、
+  SPI1 分频、`Board_Lvgl_SetPaused/Resume`），已编译烧录；当前屏幕处于全屏纯白测试模式
+  （LVGL 暂停），等待用户观察。判读：纯白仍有黑斑/条纹 → 面板/FPC/背光硬件（软件难修）；
+  降 SPI 频率(/4、/8)后条纹消失 → 时序/信号（软件可降频）；纯白正常仅 UI 花 → LVGL/刷新问题。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -112,8 +117,8 @@ Emm42 步进驱动 + HWT101 解析库。
   `Docs/CubeMX_Sync_2026-12-21.md`、比赛规则 docx。`Makefile` 只有 CubeMX 生成的日期行变化
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
-  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（横屏 160×80 旋转后）：text 268712、
-  data 41240、bss 54160（旋转前为 268696 / 47760；bss 增加来自 160×20 双 draw buffer）。
+  `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（横屏 160×80 + lcdtest 后）：
+  text 270944、data 41240、bss 54488（旋转前为 268696 / 47760；bss 增加来自 160×20 双 draw buffer）。
 - 已静态验证：`Core/Src/can.c` 的 CAN1 GPIO 为 PD0/PD1；`Core/Inc/main.h` 有
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
   `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
@@ -144,6 +149,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 UI 为 **160×80 横屏**（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8，rotation 1 上下颠倒故改 3），两个 160×20 draw buffer；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
+| [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init、LVGL 暂停/恢复；配合 `Board_Lcd` 诊断函数 |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
 | [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
@@ -362,3 +368,9 @@ Emm42 步进驱动 + HWT101 解析库。
   bar y=38 120×8、SD 左下与 heap 右下）。实机确认 rotation 1 上下颠倒，改为 **rotation 3**
   （再转 180°）后用户确认正常；编译通过（text 268712 / data 41240 / bss 54160），
   ST-Link 烧录 `Verified OK`，PA6 背光=1、s_bar/s_sd_label/s_heap_label 非空、shell 正常。
+- **2026-12-25（屏幕异常诊断）**：用户反馈处理板子后屏幕出现条纹 + 大块黑斑（怀疑余热）。
+  新增 `BSP/Src/Board_ShellLcdTest.c`（`lcdtest`）与 `Board_Lcd_FillScreen/DrawColorBars/
+  DrawCheckerboard/SetSpiPrescaler`、`Board_Lvgl_SetPaused/Resume`；编译通过
+  （text 270944 / bss 54488）并烧录 `Verified OK`。当前已执行 `lcdtest fill white`（LVGL 暂停），
+  屏幕应为全白，等待用户观察是纯白还是仍有黑斑/条纹；串口因枚举从 COM17 变为 COM18。
+  后续按现象判读并决定软件降频/全屏刷新或硬件处理。

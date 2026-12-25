@@ -249,3 +249,136 @@ void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *spi)
         Board_Lcd_DmaFinished();
     }
 }
+
+/* ---------------------------------------------------------------------------
+ * Diagnostic helpers (`lcdtest` shell command)
+ * ------------------------------------------------------------------------- */
+
+#if BOARD_LCD_WIDTH > BOARD_LCD_HEIGHT
+#define BOARD_LCD_TEST_LINE_PIXELS  BOARD_LCD_WIDTH
+#else
+#define BOARD_LCD_TEST_LINE_PIXELS  BOARD_LCD_HEIGHT
+#endif
+static uint16_t s_test_line[BOARD_LCD_TEST_LINE_PIXELS];
+
+static uint16_t Board_Lcd_ColorToWire(uint16_t rgb565)
+{
+    /* SPI sends the high byte first; store the swapped value so the panel gets
+     * RGB565 MSB-first. */
+    return (uint16_t)((rgb565 >> 8) | (rgb565 << 8));
+}
+
+static uint8_t Board_Lcd_SendTestFrame(void)
+{
+    uint16_t row;
+
+    if (!Board_Lcd_SetWindow(0U, 0U, (uint16_t)(BOARD_LCD_WIDTH - 1U),
+                             (uint16_t)(BOARD_LCD_HEIGHT - 1U)))
+    {
+        return 0;
+    }
+    for (row = 0U; row < BOARD_LCD_HEIGHT; row++)
+    {
+        if (Board_Lcd_SendData((const uint8_t *)s_test_line,
+                               (uint16_t)(BOARD_LCD_WIDTH * 2U)) != HAL_OK)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+uint8_t Board_Lcd_FillScreen(uint16_t rgb565)
+{
+    uint16_t i;
+    uint16_t wire = Board_Lcd_ColorToWire(rgb565);
+    uint8_t ok;
+
+    for (i = 0U; i < BOARD_LCD_WIDTH; i++)
+    {
+        s_test_line[i] = wire;
+    }
+    Board_Lcd_BusAcquire();
+    ok = Board_Lcd_SendTestFrame();
+    Board_Lcd_BusRelease();
+    return ok;
+}
+
+uint8_t Board_Lcd_DrawColorBars(void)
+{
+    static const uint16_t colors[8] = {
+        0xFFFFU, 0xFFE0U, 0x07FFU, 0x07E0U,
+        0xF81FU, 0xF800U, 0x001FU, 0x0000U
+    };
+    uint16_t i;
+    uint16_t bar_width = (uint16_t)(BOARD_LCD_WIDTH / 8U);
+    uint8_t ok;
+
+    for (i = 0U; i < BOARD_LCD_WIDTH; i++)
+    {
+        uint16_t bar = (uint16_t)(i / bar_width);
+        if (bar > 7U)
+        {
+            bar = 7U;
+        }
+        s_test_line[i] = Board_Lcd_ColorToWire(colors[bar]);
+    }
+    Board_Lcd_BusAcquire();
+    ok = Board_Lcd_SendTestFrame();
+    Board_Lcd_BusRelease();
+    return ok;
+}
+
+uint8_t Board_Lcd_DrawCheckerboard(void)
+{
+    uint16_t row;
+    uint16_t col;
+    uint8_t ok = 1U;
+
+    Board_Lcd_BusAcquire();
+    if (!Board_Lcd_SetWindow(0U, 0U, (uint16_t)(BOARD_LCD_WIDTH - 1U),
+                             (uint16_t)(BOARD_LCD_HEIGHT - 1U)))
+    {
+        Board_Lcd_BusRelease();
+        return 0;
+    }
+    for (row = 0U; row < BOARD_LCD_HEIGHT; row++)
+    {
+        uint16_t by = (uint16_t)(row / 8U);
+        for (col = 0U; col < BOARD_LCD_WIDTH; col++)
+        {
+            uint16_t bx = (uint16_t)(col / 8U);
+            uint16_t color = (((bx + by) & 1U) != 0U) ? 0xFFFFU : 0x0000U;
+            s_test_line[col] = Board_Lcd_ColorToWire(color);
+        }
+        if (Board_Lcd_SendData((const uint8_t *)s_test_line,
+                               (uint16_t)(BOARD_LCD_WIDTH * 2U)) != HAL_OK)
+        {
+            ok = 0U;
+            break;
+        }
+    }
+    Board_Lcd_BusRelease();
+    return ok;
+}
+
+uint8_t Board_Lcd_SetSpiPrescaler(uint8_t div)
+{
+    uint32_t br;
+
+    switch (div)
+    {
+        case 2U:  br = 0U; break;
+        case 4U:  br = 1U; break;
+        case 8U:  br = 2U; break;
+        case 16U: br = 3U; break;
+        default:  return 0U;
+    }
+
+    Board_Lcd_BusAcquire();
+    __HAL_SPI_DISABLE(&hspi1);
+    MODIFY_REG(hspi1.Instance->CR1, SPI_CR1_BR_Msk, (br << SPI_CR1_BR_Pos));
+    __HAL_SPI_ENABLE(&hspi1);
+    Board_Lcd_BusRelease();
+    return 1U;
+}

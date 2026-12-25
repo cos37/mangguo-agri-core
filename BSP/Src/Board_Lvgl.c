@@ -20,6 +20,18 @@ static lv_disp_drv_t s_disp_drv;
 static lv_obj_t *s_bar;
 static lv_obj_t *s_sd_label;
 static lv_obj_t *s_heap_label;
+static volatile uint8_t s_paused = 0U;
+
+void Board_Lvgl_SetPaused(uint8_t paused)
+{
+    s_paused = paused;
+}
+
+void Board_Lvgl_Resume(void)
+{
+    s_paused = 0U;
+    lv_obj_invalidate(lv_scr_act());
+}
 
 static void Board_Lvgl_FlushDone(void)
 {
@@ -128,5 +140,9 @@ void Board_Lvgl_Init(void)
 
 uint32_t Board_Lvgl_Process(void)
 {
+    if (s_paused != 0U)
+    {
+        return 50U;
+    }
     return lv_timer_handler();
 }

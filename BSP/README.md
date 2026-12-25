@@ -81,6 +81,11 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - 初始化序列中的 `0x21` 为反显，符合该常黑面板；如果颜色/方向不对，改 `BSP/Inc/Board_Config.h`。
 - 画完一帧之外，UI 定时器每 500ms 更新 SD 状态和 FreeRTOS 剩余 heap。
 - LVGL tick 使用 FreeRTOS tick：`LV_TICK_CUSTOM` + `BSP/Inc/lv_tick_freertos.h`。
+- 屏幕诊断命令（LetterShell）：`lcdtest fill <white|black|red|green|blue|yellow|cyan|magenta|gray|0xRRRR>`、
+  `lcdtest bars`、`lcdtest checker`、`lcdtest init`、`lcdtest resume`、`lcdtest speed <2|4|8|16>`
+  （SPI1 分频，/2=42MHz）。fill/bars/checker/init 会自动暂停 LVGL，`lcdtest resume` 恢复 UI；
+  用于区分面板/FPC/背光热损伤与 SPI 时序/LVGL 局部刷新问题：全屏纯色仍有黑斑/条纹 → 硬件；
+  降 SPI 频率后条纹消失 → 信号/时序（软件可降频）；纯色正常仅 UI 花 → LVGL/刷新问题。
 
 ## SD / FatFs
 
