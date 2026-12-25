@@ -82,7 +82,15 @@ Emm42 步进驱动 + HWT101 解析库。
   （text 816 / data 12 / bss 1564）。
 - [x] 2026-12-25 **LED 测试已上板验证**：ST-Link（V2J37S7）烧录 `Verified OK`；SWD 读
   `GPIOC->ODR`（`0x40020814`）多次采样在 `0x00000000` / `0x00002000`（bit13）之间变化，
-  确认 PC13 翻转；目标复位运行中（当前板上跑的是 LED 测试固件，测完需重烧主固件）。
+  确认 PC13 翻转；目标复位运行中（随后已重新烧回主固件）。
+- [x] 2026-12-25 **主固件上板**：烧录 `build/Mangguo.elf`（ST-Link，`Verified OK`）。
+  - USART1 / CH340（COM17，115200 8N1）LetterShell 正常：`help`、`heap`、`can`、`sdinfo` 有响应。
+  - SWD 读到 `GPIOA->ODR=0x50`（PA4=CS 高、PA6=背光=1）、`GPIOC->ODR=0x30`（PC4=DC=1、
+    PC5=RST=1）；`s_lcd_idle`、`s_bar`、`s_heap_label`、`s_sd_label` 非空，说明 LCD 初始化与
+    LVGL UI 对象已创建；**屏幕显示效果待用户目视确认**。
+  - `can`：`CAN1 started, ESR=0`，TEC/REC/LEC/BOFF=0。
+  - `sdinfo`：`SD CD=yes init=no`，`sdmount` 返回 `f_mount=3`（FR_NOT_READY）；SDIO 初始化待查
+    （可能卡未插好/卡座/卡本身问题，需结合实物确认）。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -105,9 +113,10 @@ Emm42 步进驱动 + HWT101 解析库。
   `LCD_DC/RST/BL`、`LED2`、`KEY1~3`、`LOAD_CN5~8` 宏；`stm32f4xx_it.c` 的
   `SVC_Handler/PendSV_Handler/SysTick_Handler` 只剩 FreeRTOS port 定义；
   `DMA2_Stream5_IRQHandler`、`hdma_spi1_tx` 已链接进来。
-- 核心板 LED 最小系统测试已上板通过（见上）；主固件的 LCD 背光/刷屏、CAN1 PD0/PD1、SD、
-  按键/LED、TIM1 波形**尚未上板验证**。上板检查项见
-  [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 7 节。
+- 2026-12-25 主固件已上板：LED 最小系统测试通过；USART1 LetterShell 正常；LCD 背光/控制线
+  与 LVGL UI 对象已确认（屏幕显示效果待目视确认）；CAN1 已启动；SD 卡检测 present 但
+  SDIO init=no（`sdmount` 返回 `FR_NOT_READY=3`）待查；按键/LED、TIM1 波形等仍待验证。
+  上板检查项见 [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 第 7 节。
 - 时钟：`.ioc` 的 PH0/PH1 仍是 HSE 8MHz 引脚，但 `RCC.PLLSourceVirtual` 未设置，实际 PLL 源
   仍是 HSI（`Core/Src/main.c` 生成 `RCC_PLLSOURCE_HSI`，PLLM=8）。本次未改，待用户确认。
 - CubeMX 生成注意：`generate code` 的路径必须传 `<工程根>\Core\`（传工程根会写到根
@@ -277,11 +286,10 @@ Emm42 步进驱动 + HWT101 解析库。
 
 ## 8. 下一步（按顺序）
 
-1. 核心板 bring-up：LED 闪烁测试已通过（2026-12-25，PC13 1Hz；ST-Link 烧录 + SWD 验证）；
-   注意当前板上是测试固件，确认 LED 后重新烧回主固件：`./flash.sh` 或 `./flash.sh --no-build`
-   （详见 [Test/led_blink/README.md](Test/led_blink/README.md)）。
-   之后上板验证本次硬件同步（LCD 背光/刷屏、CAN1 PD0/PD1、SD、按键/LED、TIM1 四路波形）；
-   把结果/问题写入本文件；如遇生成/引脚问题，按
+1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；LCD 背光/
+   LVGL UI 已确认，请目视确认屏幕画面。剩余待验证/排查：SDIO 初始化（`CD=yes` 但 `init=no`、
+   `sdmount` 返回 3）、LCD 刷屏稳定性/色彩方向、CAN1 实车、按键/LED、TIM1 四路波形；
+   结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
 2. 阶段 1 需求细化（日志规格 + logo/data）→ 设计评审/用户确认 → 实现 → 用 CPU 占用数据验收。
 3. 阶段 2：光流计（建议轮趣/LC307，UART 19200 50Hz）→ HWT101 USART2 → 编码器/光流/陀螺仪
@@ -337,3 +345,9 @@ Emm42 步进驱动 + HWT101 解析库。
   随后 ST-Link（V2J37S7，`VID_0483:PID_3748`）烧录成功（`Verified OK`，exit 0）；SWD 读
   `GPIOC->ODR`（`0x40020814`）采样到 `0x00000000` / `0x00002000` 交替，确认 PC13 翻转，
   目标复位运行中。烧录与验证说明见 [Test/led_blink/README.md](Test/led_blink/README.md)。
+- **2026-12-25（主固件上板）**：ST-Link 烧录主固件 `build/Mangguo.elf`（`Verified OK`）。
+  CH340 串口 COM17/115200 上 LetterShell 正常（`help`/`heap`/`can`/`sdinfo`）；
+  `heap` 空闲约 15.4KB。SWD 读到 `GPIOA->ODR=0x50`（PA4=CS 高、PA6 背光=1）、
+  `GPIOC->ODR=0x30`（PC4=DC=1、PC5=RST=1），`s_lcd_idle`/`s_bar`/`s_heap_label`/`s_sd_label`
+  非空（LVGL UI 已创建）；`can` 显示 CAN1 已启动、ESR=0；`sdinfo` 显示 CD=yes、init=no，
+  `sdmount` 返回 `f_mount=3`（FR_NOT_READY），SDIO 初始化待查。屏幕显示效果待目视确认。
