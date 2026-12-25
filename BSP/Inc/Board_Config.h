@@ -35,7 +35,7 @@
 #define BOARD_LCD_HEIGHT        80U
 // In landscape (MV=1) the GRAM offsets swap: X=1 (row offset), Y=26 (column offset).
 #define BOARD_LCD_X_OFFSET      1U
-#define BOARD_LCD_Y_OFFSET      26U
+#define BOARD_LCD_Y_OFFSET      29U   // +3 from 26: shift the image down 3 px
 #if BOARD_LCD_ROTATION == 1
 #define BOARD_LCD_MADCTL        0x68U   // landscape 90deg, MX|MV|RGB
 #else
@@ -46,10 +46,10 @@
 // (verified with lcdtest fill white), so keep inversion off.
 #define BOARD_LCD_INVERSION     0x20U
 
-// Fat-fish logo placement: 0=left 80x80 half (top-left, default),
-// 1=right 80x80 half, 2=both. The rest of the screen is black.
+// Fat-fish logo placement: 0=left 80x80 half, 1=right 80x80 half (default),
+// 2=both. The rest of the screen is black.
 // Use the `logo left|right|both` shell command to redraw without reflashing.
-#define BOARD_LOGO_SIDE         0
+#define BOARD_LOGO_SIDE         1
 
 // SD card detect on PA15 (pulled up): card present pulls the pin low.
 #define BOARD_SD_CD_ACTIVE_LOW  1

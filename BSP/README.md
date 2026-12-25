@@ -11,7 +11,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 项目 | 实现 |
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
-| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到左上 80×80、其余黑 |
+| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到右侧 80×80、其余黑，Y 偏移 29 |
 | SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
@@ -48,7 +48,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Init.c`：最早的板级引脚初始化（在 CubeMX 外设初始化之前，包含 PA15）。
 - `BSP/Src/Board_Lcd.c`：ST7735S 初始化、窗口设置、SPI DMA 像素发送、CS/DC 控制、阻塞填充/图片/诊断函数。
 - `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
-- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，左上 `(0,0)..(80,80)` 显示、其余黑；`logo` 可切左/右/两侧。
+- `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，右侧 `(80,0)..(160,80)` 显示、其余黑；`logo` 可切左/右/两侧。
 - `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
 - `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA 乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
@@ -71,12 +71,12 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 ## 屏幕 / logo（LVGL 已停用）
 
-- 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 左上 80×80」临时显示：`BSP/Src/Board_Logo.c`
-  调用 `Board_Lcd_Init()` → 黑屏 → 左上 `(0,0)..(80,80)` 画 `board_logo_rgb565` → 开背光，
-  其余区域保持黑色。`肥鱼图2.png` 为 486×486 方图，缩到 80×80 RGB565；生成时做阴影提亮
-  （gamma 0.65）和饱和度 ×1.2，避免深蓝头发在屏上发黑。生成脚本 `Tools/make_fatfish_logo.py`，
-  预览 `Docs/Board_Logo_preview.png`。
-- `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 0=左上（`logo left`）；Shell 命令
+- 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 右侧 80×80」临时显示：`BSP/Src/Board_Logo.c`
+  调用 `Board_Lcd_Init()` → 黑屏 → 右侧 `(80,0)..(160,80)` 画 `board_logo_rgb565` → 开背光，
+  其余区域保持黑色。显示 Y 偏移为 29（原 26 +3）。`肥鱼图2.png` 为 486×486 方图，缩到
+  80×80 RGB565；生成时做阴影提亮（gamma 0.65）和饱和度 ×1.2，避免深蓝头发在屏上发黑。
+  生成脚本 `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
+- `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 1=右侧（`logo right`）；Shell 命令
   `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。未画 logo 的区域保持黑色。
 - 方向测试 `lcdtest orient` 已确认：白色角标出现在右下，说明当前 160×80 横屏坐标方向正确
   （左上=0,0，右下=159,79）。
@@ -85,9 +85,10 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
   FreeRTOS heap 空闲从约 15.4KB 升到约 27.8KB。以下 LVGL 说明保留给以后换屏恢复。
 - SPI1 在 CubeMX 中设置为 **Half-Duplex Master（Simplex_Bidirectional_Master）**，42MHz。
   必须使用 1-line 模式：2-line 发送时 MISO 悬空会导致 OVR 高频中断，CPU 开销会很大。
-- 面板物理为竖屏 80×160；当前软件旋转 90° 使用横屏 **160×80**（`MADCTL=0xA8`、X/Y 偏移 1/26），
-  旋转配置集中在 `BSP/Inc/Board_Config.h` 的 `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、
-  1=横屏 90°（0x68/1,26，实机上下颠倒）、2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前）；
+- 面板物理为竖屏 80×160；当前软件旋转 90° 使用横屏 **160×80**（`MADCTL=0xA8`、X/Y 偏移
+  **1/29**；Y 偏移在原 26 基础上 +3）。旋转配置集中在 `BSP/Inc/Board_Config.h` 的
+  `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、1=横屏 90°（0x68/1,26，实机上下颠倒）、
+  2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前；`BOARD_LCD_Y_OFFSET` 已改 29）；
   若画面上下颠倒，在 1 和 3 之间切换即可。
 - 反显设置：`BOARD_LCD_INVERSION` 现为 `0x20`（INVOFF）。实测 `0x21`（INVON）会让白色显示成黑色
   （`lcdtest fill white` 全黑）；改 0x20 后白底/白字正常。若颜色/方向不对，改 `BSP/Inc/Board_Config.h`。

@@ -106,8 +106,9 @@ Emm42 步进驱动 + HWT101 解析库。
   - 新增 `Board_Logo`（黑底 + 80×80 logo）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
     `lvgl` 任务，改为 `logo` 任务（画完退出）；`Board_Lvgl.c`/LVGL 库无调用者，链接器已移除
     （`nm` 无 `lv_*`/`Board_Lvgl` 符号）。
-  - 当前默认 `BOARD_LOGO_SIDE=0`：logo 画在左上 `(0,0)..(80,80)`，其余区域**涂黑**；Shell
-    `logo [left|right|both]` 可切换；`lcdtest` 保留作纯色/彩条/棋盘格/方向角标/分频诊断。
+  - 当前默认 `BOARD_LOGO_SIDE=1`：logo 画在右侧 `(80,0)..(160,80)`，其余区域**涂黑**；
+    `BOARD_LCD_Y_OFFSET=29`（原 26 +3，整体下移 3 px）；Shell `logo [left|right|both]` 可切换；
+    `lcdtest` 保留作纯色/彩条/棋盘格/方向角标/分频诊断。
   - 编译：text 83988 / data 41092 / bss 7668（LVGL 移除前 270944 / 54488）；ST-Link 烧录
     `Verified OK`；`heap` 空闲 27816 字节（此前约 15424）。
 - [x] 2026-12-25 **屏幕颜色/反显修正**：用户反馈“背景是白色，屏幕上是黑色”。执行
@@ -125,8 +126,11 @@ Emm42 步进驱动 + HWT101 解析库。
   颜色测试：`lcdtest bars` 顺序正常（白黄青绿品红红蓝黑）、`lcdtest fill blue` 整屏蓝，证明
   反显/颜色顺序已正确，不是反了；用户确认轮廓完整、只是头发深蓝偏暗。生成脚本对图2 做阴影
   提亮（gamma 0.65）和饱和度 ×1.2，头发蓝色均值由约 (80,102,154) 提到 (114,138,190)。
-  同时修正 `logo` 命令无参数时默认应为 `BOARD_LOGO_SIDE`(0=left) 而不是 both。重新生成、
-  编译（size 不变）并烧录 `Verified OK`；待用户确认蓝色观感。
+  同时修正 `logo` 命令无参数时默认应为 `BOARD_LOGO_SIDE` 而不是 both。重新生成、
+  编译（size 不变）并烧录 `Verified OK`。
+- [x] 2026-12-25 **图2 移到右侧 + Y 偏移 +3**：按用户要求 `BOARD_LOGO_SIDE` 0→**1**（右侧），
+  `BOARD_LCD_Y_OFFSET` 26→**29**（下移 3 px）；logo 画在 `(80,0)..(160,80)`，其余涂黑。
+  重新编译并烧录 `Verified OK`；待用户确认画面/位置。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -177,7 +181,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
-| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左上 `(0,0)..(80,80)`，其余黑；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
+| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认右侧 `(80,0)..(160,80)`，其余黑；Y 偏移 29；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
 | [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
@@ -323,14 +327,14 @@ Emm42 步进驱动 + HWT101 解析库。
 10. 光流计：确认是否选第二个（轮趣/LC307）；第二个 SKU、实际波特率（F570 代码为 19200）、
     `distance` 单位/可靠性；第一个 PMW3901 是否带镜头/补光；光流装车高度/最高速度；
     K230 占用的串口（USART3/UART4/USART6 中一路给光流）。
-11. 大肥鱼 logo（已基本确定）：方向测试白块在右下 → 横屏方向正确；已按用户要求把
-    `肥鱼图2.png` 映射到左上 `(0,0)..(80,80)`、其余黑，`BOARD_LOGO_SIDE=0`。待确认：
-    图2 画面/方向是否满意；是否需要保留 `lcdtest` 诊断命令。
+11. 大肥鱼 logo（已基本确定）：方向测试白块在右下 → 横屏方向正确；图2 已映射到右侧
+    `(80,0)..(160,80)`、其余黑，`BOARD_LOGO_SIDE=1`；`BOARD_LCD_Y_OFFSET=29`（+3）。
+    待确认：画面/位置是否满意；是否需要保留 `lcdtest` 诊断命令。
 
 ## 8. 下一步（按顺序）
 
 1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；屏幕一半损坏，
-   已停用 LVGL，`肥鱼图2.png` 映射到左上 80×80、其余黑（待确认画面）。剩余待验证/排查：
+   已停用 LVGL，`肥鱼图2.png` 映射到右侧 80×80、其余黑，Y 偏移 29（待确认画面）。剩余待验证/排查：
    SDIO 初始化（`CD=yes` 但 `init=no`、`sdmount` 返回 3）、CAN1 实车、按键/LED、TIM1 四路波形；
    结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
@@ -431,3 +435,6 @@ Emm42 步进驱动 + HWT101 解析库。
   仅深蓝头发偏暗。`Tools/make_fatfish_logo.py` 增加 gamma 0.65 阴影提亮 + 饱和度 ×1.2，头发
   蓝色均值约 (80,102,154)→(114,138,190)；同时 `logo` 无参数默认改用 `BOARD_LOGO_SIDE`(0=left)
   而不是硬编码 both。重新生成并烧录 `Verified OK`（text 83988 不变）。
+- **2026-12-25（图2 移到右侧 + Y 偏移 +3）**：按用户要求 `BOARD_LOGO_SIDE` 0→1（右侧），
+  `BOARD_LCD_Y_OFFSET` 26→29（下移 3 px）；logo 改画 `(80,0)..(160,80)`，左半屏全黑。
+  编译并烧录 `Verified OK`；更新 README/BSP README/AGENTS。

@@ -1,7 +1,7 @@
 // Fat-fish logo display for the 160x80 screen. LVGL is not used: the panel is
 // written directly with blocking SPI, black background + an 80x80 RGB565 image
-// at the top-left (0,0)..(80,80); the remaining area stays black. The source is
-// 资料/肥鱼图2.png; generated data is in Board_LogoImage.c
+// on the right half (80,0)..(160,80) by default; the remaining area stays black.
+// The source is 资料/肥鱼图2.png; generated data is in Board_LogoImage.c
 // (Tools/make_fatfish_logo.py).
 #include "Board_Logo.h"
 #include "Board_LogoImage.h"

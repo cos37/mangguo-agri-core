@@ -1,9 +1,9 @@
 """Map the square fat-fish image to an RGB565 80x80 logo for the ST7735
-top-left half-screen (logical (0,0)..(80,80)).
+right half-screen (logical (80,0)..(160,80)); Board_Logo can also draw left/both.
 
 Source (default): ../../../资料/肥鱼图2.png relative to the project root.
 The image is 486x486 square and is mapped directly to 80x80 (no crop/padding).
-Only the top-left 80x80 area is drawn; the rest of the 160x80 screen is black.
+Only the selected 80x80 half is drawn; the rest of the 160x80 screen is black.
 
 Outputs:
   BSP/Src/Board_LogoImage.c   RGB565 big-endian bytes (for direct SPI send)
