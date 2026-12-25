@@ -99,26 +99,29 @@ Emm42 步进驱动 + HWT101 解析库。
   纯色/彩条/SPI 分频诊断排除软件（详见 [BSP/README.md](BSP/README.md) 屏幕/LVGL 节）。
   用户最终确认**面板一半损坏、无法修复**，保留好的一半使用。
 - [x] 2026-12-25 **半屏大肥鱼 logo + 停用 LVGL**：
-  - 源图 `D:\micor_process_prj\资料\肥鱼图.png`，正面视图取最左侧面板（x=81..450, y=97..595），
-    补成 499×499 后缩到 80×80 RGB565；生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，
-    预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)，数据在 `BSP/Src/Board_LogoImage.c`。
-  - 新增 `Board_Logo`（白底 + 80×80 logo，左/右/两侧）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
+  - 最初源图 `资料/肥鱼图.png` 最左侧正面视图（x=81..450, y=97..595），补 499×499 后缩到
+    80×80；后来用户改指定 **`资料/肥鱼图2.png`**（486×486 方图）直接映射到 80×80（当前）。
+    生成脚本 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，预览
+    [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)，数据在 `BSP/Src/Board_LogoImage.c`。
+  - 新增 `Board_Logo`（黑底 + 80×80 logo）与 `Board_Lcd_DrawImage`；`App.c` 不再创建
     `lvgl` 任务，改为 `logo` 任务（画完退出）；`Board_Lvgl.c`/LVGL 库无调用者，链接器已移除
     （`nm` 无 `lv_*`/`Board_Lvgl` 符号）。
-  - 默认 `BOARD_LOGO_SIDE=2` 两侧（好的一半未知）；Shell `logo [left|right|both]` 可即时切换；
-    白底、logo 填满 80×80 半屏；`lcdtest` 保留作纯色/彩条/分频诊断。
-  - 编译：text 83600 / data 41092 / bss 7668（LVGL 移除前 270944 / 54488）；ST-Link 烧录
-    `Verified OK`；`heap` 空闲 27816 字节（此前约 15424）；`logo left/right/both` 命令响应正常。
-    目前默认两侧都画，待用户确认好的一半是左还是右、画面是否满意。
+  - 当前默认 `BOARD_LOGO_SIDE=0`：logo 画在左上 `(0,0)..(80,80)`，其余区域**涂黑**；Shell
+    `logo [left|right|both]` 可切换；`lcdtest` 保留作纯色/彩条/棋盘格/方向角标/分频诊断。
+  - 编译：text 83988 / data 41092 / bss 7668（LVGL 移除前 270944 / 54488）；ST-Link 烧录
+    `Verified OK`；`heap` 空闲 27816 字节（此前约 15424）。
 - [x] 2026-12-25 **屏幕颜色/反显修正**：用户反馈“背景是白色，屏幕上是黑色”。执行
   `lcdtest fill white` 实测全黑，确认 `BOARD_LCD_INVERSION=0x21`（INVON）反了；改为
-  **0x20（INVOFF）**，logo 背景由黑改白（`Board_Logo_Show` 先填 `0xFFFF`）。已编译（size 不变）
-  并烧录 `Verified OK`；白底/颜色待 `lcdtest orient` 一并确认。
+  **0x20（INVOFF）**；`Board_Logo_Show` 背景后来随图2改回黑色（见下）。已编译烧录 `Verified OK`。
 - [x] 2026-12-25 **方向确认测试**：用户反馈不清楚屏幕方向，要求 `(0,0)` 黑、对角白、其余蓝。
   新增 `Board_Lcd_FillRect` 与 `lcdtest orient`：蓝底 + 逻辑 `(0,0)` 黑 20×20 + 对角
-  `(159,79)` 白 20×20（当前横屏 160×80；若按面板原生竖屏 80×160 应切 rotation 0 再画）。
-  编译 text 83988 / data 41092 / bss 7668，烧录 `Verified OK`；**当前屏幕是 orient 图案**，
-  等待用户报告黑/白块实际方位与好的一半；之后用 `logo` 恢复或按结果调整方向。
+  `(159,79)` 白 20×20（当前横屏 160×80）。用户确认**白色在右下** → 当前横屏坐标方向正确
+  （左上=0,0，右下=159,79）。
+- [x] 2026-12-25 **图2 映射左上 + 其余黑**：按用户要求把 `资料/肥鱼图2.png`（486×486）直接
+  映射到 80×80 RGB565，放在左上 `(0,0)..(80,80)`，其余区域涂黑；`BOARD_LOGO_SIDE` 由 2 改为
+  **0**（左上），`Board_Logo_Show` 背景由白改回黑。已重新生成 `Board_LogoImage.c`、编译
+  （text 83988 / data 41092 / bss 7668）并烧录 `Verified OK`；**当前屏幕是左上鱼图2 + 其余黑**，
+  待用户确认图2画面/方向。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -169,7 +172,7 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓 DMA 读写、FatFs `disk_*` |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
-| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 半屏大肥鱼 logo：白底 + 80×80 RGB565 正面视图，左/右/两侧；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
+| [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左上 `(0,0)..(80,80)`，其余黑；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
 | [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
@@ -315,14 +318,14 @@ Emm42 步进驱动 + HWT101 解析库。
 10. 光流计：确认是否选第二个（轮趣/LC307）；第二个 SKU、实际波特率（F570 代码为 19200）、
     `distance` 单位/可靠性；第一个 PMW3901 是否带镜头/补光；光流装车高度/最高速度；
     K230 占用的串口（USART3/UART4/USART6 中一路给光流）。
-11. 半屏大肥鱼 logo：好的一半是**左半还是右半**？当前 `BOARD_LOGO_SIDE=2` 两侧都画，
-    Shell `logo left|right|both` 可即时切换；确认后把默认值改成只画好的一侧。画面构图/大小是否满意
-    （当前正面视图补白边成 1:1，80×80 填满半侧）；以及是否保留 `lcdtest` 诊断命令。
+11. 大肥鱼 logo（已基本确定）：方向测试白块在右下 → 横屏方向正确；已按用户要求把
+    `肥鱼图2.png` 映射到左上 `(0,0)..(80,80)`、其余黑，`BOARD_LOGO_SIDE=0`。待确认：
+    图2 画面/方向是否满意；是否需要保留 `lcdtest` 诊断命令。
 
 ## 8. 下一步（按顺序）
 
 1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；屏幕一半损坏，
-   已停用 LVGL 并显示半屏大肥鱼 logo（默认两侧，待确认好的一半/画面）。剩余待验证/排查：
+   已停用 LVGL，`肥鱼图2.png` 映射到左上 80×80、其余黑（待确认画面）。剩余待验证/排查：
    SDIO 初始化（`CD=yes` 但 `init=no`、`sdmount` 返回 3）、CAN1 实车、按键/LED、TIM1 四路波形；
    结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
@@ -412,5 +415,9 @@ Emm42 步进驱动 + HWT101 解析库。
   烧录 `Verified OK`，待用户确认颜色；布局仍为白底 + 80×80 大肥鱼 logo（默认两侧）。
 - **2026-12-25（方向角标测试）**：用户不清楚屏幕方向，要求 `(0,0)` 黑、对角白、其余蓝。
   新增 `Board_Lcd_FillRect` 与 `lcdtest orient`（蓝底、逻辑 `(0,0)` 黑 20×20、`(159,79)`
-  白 20×20；当前横屏 160×80）。编译 text 83988 / data 41092 / bss 7668，烧录 `Verified OK`；
-  当前屏幕停在 orient 图案，等待用户报告黑/白块实际方位、哪半是好的，再决定 logo 方向/侧。
+  白 20×20；当前横屏 160×80）。编译 text 83988 / data 41092 / bss 7668，烧录 `Verified OK`。
+  用户确认白色在右下 → 横屏坐标方向正确（左上=0,0，右下=159,79）。
+- **2026-12-25（图2 映射左上 + 其余黑）**：按用户要求，将 `资料/肥鱼图2.png`（486×486 方图）
+  直接映射到 80×80 RGB565，放左上 `(0,0)..(80,80)`，其余区域涂黑。`BOARD_LOGO_SIDE` 由 2
+  改为 0（左上），`Board_Logo_Show` 背景由白改回黑；重新生成 `Board_LogoImage.c`，编译
+  （text 83988 / data 41092 / bss 7668）并烧录 `Verified OK`。此前图1/白底/两侧方案已被替代。

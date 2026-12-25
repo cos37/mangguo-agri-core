@@ -1,7 +1,8 @@
-// Fat-fish logo display for the half-working 160x80 screen. LVGL is not used:
-// the panel is written directly with blocking SPI, one 80x80 RGB565 logo per
-// half-screen. The source is the front view of 资料/肥鱼图.png; the generated
-// image data is in Board_LogoImage.c (Tools/make_fatfish_logo.py).
+// Fat-fish logo display for the 160x80 screen. LVGL is not used: the panel is
+// written directly with blocking SPI, black background + an 80x80 RGB565 image
+// at the top-left (0,0)..(80,80); the remaining area stays black. The source is
+// 资料/肥鱼图2.png; generated data is in Board_LogoImage.c
+// (Tools/make_fatfish_logo.py).
 #include "Board_Logo.h"
 #include "Board_LogoImage.h"
 #include "Board_Config.h"
@@ -19,7 +20,7 @@ void Board_Logo_Show(uint8_t side)
 {
     Board_Lcd_Init();              // panel init + backlight on
     Board_Lcd_SetBacklight(0U);    // keep the panel dark while the GRAM is cleared
-    (void)Board_Lcd_FillScreen(0xFFFFU);   // white background for the logo card
+    (void)Board_Lcd_FillScreen(0x0000U);   // black background; only the logo is lit
 
     if ((side == 0U) || (side == 2U))
     {
