@@ -13,7 +13,7 @@ Outputs:
 from pathlib import Path
 import sys
 
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = PROJECT_ROOT.parent.parent.parent / "资料" / "肥鱼图2.png"
@@ -24,6 +24,12 @@ OUT_PREVIEW = PROJECT_ROOT / "Docs" / "Board_Logo_preview.png"
 
 LOGO_SIZE = 80
 
+# The source hair is dark navy and reads almost black on the 0.96" panel.
+# Lift shadows with a gamma curve (white stays white) and add a little
+# saturation so the blue hair is clearly visible on the LCD.
+SHADOW_GAMMA = 0.65
+SATURATION = 1.20
+
 
 def rgb565_be(pixel):
     r, g, b = pixel
@@ -33,6 +39,10 @@ def rgb565_be(pixel):
 
 def main():
     im = Image.open(SRC).convert("RGB")
+    # Lift dark navy hair before downscaling; the gamma LUT keeps white at 255.
+    lut = [round(255.0 * ((i / 255.0) ** SHADOW_GAMMA)) for i in range(256)]
+    im = im.point(lut * 3)
+    im = ImageEnhance.Color(im).enhance(SATURATION)
     logo = im.resize((LOGO_SIZE, LOGO_SIZE), Image.Resampling.LANCZOS)
     logo.save(OUT_80)
     preview = logo.resize((LOGO_SIZE * 4, LOGO_SIZE * 4), Image.Resampling.NEAREST)

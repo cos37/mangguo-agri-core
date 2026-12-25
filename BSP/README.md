@@ -73,8 +73,9 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 - 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 左上 80×80」临时显示：`BSP/Src/Board_Logo.c`
   调用 `Board_Lcd_Init()` → 黑屏 → 左上 `(0,0)..(80,80)` 画 `board_logo_rgb565` → 开背光，
-  其余区域保持黑色。`肥鱼图2.png` 为 486×486 方图，直接缩到 80×80 RGB565；生成脚本
-  `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
+  其余区域保持黑色。`肥鱼图2.png` 为 486×486 方图，缩到 80×80 RGB565；生成时做阴影提亮
+  （gamma 0.65）和饱和度 ×1.2，避免深蓝头发在屏上发黑。生成脚本 `Tools/make_fatfish_logo.py`，
+  预览 `Docs/Board_Logo_preview.png`。
 - `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 0=左上（`logo left`）；Shell 命令
   `logo [left|right|both]` 可即时切换，`logo` 默认按该宏。未画 logo 的区域保持黑色。
 - 方向测试 `lcdtest orient` 已确认：白色角标出现在右下，说明当前 160×80 横屏坐标方向正确

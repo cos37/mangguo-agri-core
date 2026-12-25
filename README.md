@@ -173,8 +173,9 @@ mingw32-make -C Test/led_blink
 
 ### 大肥鱼 logo（左上 80×80）
 
-屏幕一半损坏时的临时显示：`资料/肥鱼图2.png`（486×486）直接映射到 80×80 RGB565，放在
-160×80 横屏的左上 `(0,0)..(80,80)`，其余区域涂黑（即右半屏全黑）。图像生成脚本：
+屏幕一半损坏时的临时显示：`资料/肥鱼图2.png`（486×486）映射到 80×80 RGB565，放在
+160×80 横屏的左上 `(0,0)..(80,80)`，其余区域涂黑（即右半屏全黑）。图2 的深蓝头发在 0.96"
+屏上偏暗，生成时做了阴影提亮（gamma 0.65）和饱和度 ×1.2，让头发呈明显蓝色。图像生成脚本：
 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py)，预览：
 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png)。LVGL 任务已停用，开机由 `logo`
 任务直接写 LCD；Shell 里 `logo [left|right|both]` 可切换显示侧（默认 left=左上），`lcdtest`

@@ -143,8 +143,8 @@ static int Shell_CmdLcdTest(int argc, char **argv)
 static int Shell_CmdLogo(int argc, char **argv)
 {
     Shell *shell = Board_Shell_Get();
-    uint8_t side = 2U;
-    const char *name = "both";
+    uint8_t side = (uint8_t)BOARD_LOGO_SIDE;
+    const char *name = (side == 0U) ? "left" : ((side == 1U) ? "right" : "both");
 
     if (argc >= 2)
     {
