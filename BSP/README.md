@@ -11,7 +11,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 项目 | 实现 |
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
-| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到右侧 80×80、其余黑，Y 偏移 29 |
+| 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到右侧 80×80、其余黑，Y 偏移 23 |
 | SD/FAT | SDIO 4-bit，DMA2 Stream3(RX)/Stream6(TX)，512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效） |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
@@ -73,7 +73,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 - 屏幕一半受热/硬件损坏后，改用「黑底 + `肥鱼图2.png` 右侧 80×80」临时显示：`BSP/Src/Board_Logo.c`
   调用 `Board_Lcd_Init()` → 黑屏 → 右侧 `(80,0)..(160,80)` 画 `board_logo_rgb565` → 开背光，
-  其余区域保持黑色。显示 Y 偏移为 29（原 26 +3）。`肥鱼图2.png` 为 486×486 方图，缩到
+  其余区域保持黑色。显示 Y 偏移为 23（原 26 -3，上移 3 px）。`肥鱼图2.png` 为 486×486 方图，缩到
   80×80 RGB565；生成时做阴影提亮（gamma 0.65）和饱和度 ×1.2，避免深蓝头发在屏上发黑。
   生成脚本 `Tools/make_fatfish_logo.py`，预览 `Docs/Board_Logo_preview.png`。
 - `BOARD_LOGO_SIDE`（`BSP/Inc/Board_Config.h`）默认 1=右侧（`logo right`）；Shell 命令
@@ -86,9 +86,9 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - SPI1 在 CubeMX 中设置为 **Half-Duplex Master（Simplex_Bidirectional_Master）**，42MHz。
   必须使用 1-line 模式：2-line 发送时 MISO 悬空会导致 OVR 高频中断，CPU 开销会很大。
 - 面板物理为竖屏 80×160；当前软件旋转 90° 使用横屏 **160×80**（`MADCTL=0xA8`、X/Y 偏移
-  **1/29**；Y 偏移在原 26 基础上 +3）。旋转配置集中在 `BSP/Inc/Board_Config.h` 的
+  **1/23**；Y 偏移在原 26 基础上 -3，即上移 3 px）。旋转配置集中在 `BSP/Inc/Board_Config.h` 的
   `BOARD_LCD_ROTATION`：0=竖屏 0°（0xC8/26,1）、1=横屏 90°（0x68/1,26，实机上下颠倒）、
-  2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前；`BOARD_LCD_Y_OFFSET` 已改 29）；
+  2=竖屏 180°（0x08/26,1）、3=横屏 270°（0xA8/1,26，当前；`BOARD_LCD_Y_OFFSET` 已改 23）；
   若画面上下颠倒，在 1 和 3 之间切换即可。
 - 反显设置：`BOARD_LCD_INVERSION` 现为 `0x20`（INVOFF）。实测 `0x21`（INVON）会让白色显示成黑色
   （`lcdtest fill white` 全黑）；改 0x20 后白底/白字正常。若颜色/方向不对，改 `BSP/Inc/Board_Config.h`。

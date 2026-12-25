@@ -35,7 +35,7 @@
 #define BOARD_LCD_HEIGHT        80U
 // In landscape (MV=1) the GRAM offsets swap: X=1 (row offset), Y=26 (column offset).
 #define BOARD_LCD_X_OFFSET      1U
-#define BOARD_LCD_Y_OFFSET      29U   // +3 from 26: shift the image down 3 px
+#define BOARD_LCD_Y_OFFSET      23U   // 26 - 3: shift the image up 3 px (user correction)
 #if BOARD_LCD_ROTATION == 1
 #define BOARD_LCD_MADCTL        0x68U   // landscape 90deg, MX|MV|RGB
 #else
