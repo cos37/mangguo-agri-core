@@ -9,7 +9,8 @@
   详见 [LC307/README.md](LC307/README.md) 和 [Docs/OpticalFlow_LC307.md](../Docs/OpticalFlow_LC307.md)。
 
 这三个用户驱动库由 `Makefile.extra` 加入源文件和 include 路径。修改时注意工程内副本
-与共享库保持一致。
+与共享库保持一致。共享库目录：`D:\micor_process_prj\OpenLib\驱动`（其中已有
+`Emm42/`、`HWT101/`、`LC307/` 三个副本）。
 
 台架调试可在 LetterShell 里用 `motor` / `can` / `imu` / `flow` 命令（实现在
 `BSP/Src/Board_ShellTest.c`、`BSP/Src/Board_ShellFlow.c`），例如 `motor init 1`、

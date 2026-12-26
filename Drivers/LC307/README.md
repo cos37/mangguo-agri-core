@@ -9,6 +9,8 @@ LC307/
 └─ README.md
 ```
 
+本工程副本与共享库 `D:\micor_process_prj\OpenLib\驱动\LC307` 保持同步；修改时两处一起改。
+
 资料来自 `资料/光流计/WHEELTEC LC307光流模块附送资料`：
 
 - `1.使用手册/1.光流模块使用手册(LC-307).pdf`（UP-FLOW-LC-307 V1.1）

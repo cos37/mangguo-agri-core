@@ -246,7 +246,7 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | [BSP/Src/Board_Perf.c](BSP/Src/Board_Perf.c) / [Board_Perf.h](BSP/Inc/Board_Perf.h) | DWT CYCCNT 作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 计算任务 CPU% |
 | [BSP/Src/Board_Flow.c](BSP/Src/Board_Flow.c) / [Board_Flow.h](BSP/Inc/Board_Flow.h) | LC307 光流绑定 USART3（PD8/PD9，CN10，19200）；RX ISR→StreamBuffer，`flow` 任务监听/配置/解析/快照；`USART3_IRQHandler` 在此 |
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
-| [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS） |
+| [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
 | [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 收尾 4 word 根因与 PFCTRL 修复 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
 | [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左侧 `(0,0)..(80,80)`（右半屏硬件拉扯），其余黑；Y 偏移 23；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
@@ -564,3 +564,5 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   Docs OpticalFlow。验证：离线合法帧解析正确、错尾被拒；构建 `text 95688 / data 41092 / bss 46696`、
   heap 14640B、无 warning；上板未接模块时 `ready=0`、`config_try` 递增。实机模块待接 CN10
   后验证 `flow status`/`flow test` 并标定高度/符号。
+  共享库副本已放到 `D:\micor_process_prj\OpenLib\驱动\LC307`（与工程 `Drivers/LC307` 源码同步），
+  并更新该目录 `README.md`（三项驱动库说明）。
