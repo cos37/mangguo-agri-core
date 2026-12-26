@@ -61,6 +61,7 @@ if (imu.yaw_fresh)
 - 增加帧计数、yaw/omega 帧计数和校验失败计数，便于现场排查。
 - 支持连续收到 `0x55` 时重新对齐帧头；其他维特帧类型会正常消耗但忽略。
 
-注意：当前 Mangguo 工程的 USART1 已用于 LetterShell，HWT101 还没有绑定到具体
-串口；工程里只把它作为库加入 `Drivers/HWT101` 并参与编译，待接线确定后再在
-任务里调用 `hwt101_parse_byte()`（UART 中断只入队）。
+注意：Mangguo 工程里 HWT101 已由 `BSP/Src/Board_Imu.c` 绑定到 **USART2（PA2/PA3，U14）**，
+115200 8N1；USART2 RX 中断只把字节送 StreamBuffer，`imu` 任务解析并发布
+`Board_Imu_Snapshot_t`（yaw/omega/帧计数/最后帧时间）。Shell `imu status/live` 可看实时数据，
+`imu test/decode` 仍可离线验证解析器。

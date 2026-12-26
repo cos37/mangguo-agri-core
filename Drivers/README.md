@@ -19,6 +19,7 @@
 当前集成状态：
 - CAN1 1Mbps 已由 `BSP/Src/Board_Can.c` 启动（新板引脚 PD0=RX、PD1=TX），HAL RX
   中断只入队，`App_CanRxTask` 解析；还没有注册具体电机 ID。
-- HWT101 接在 USART2（PA2/PA3），解析库尚未绑定串口接收任务（USART1 已给 LetterShell）。
+- HWT101 接在 **USART2（PA2/PA3，U14）**，115200 8N1；`Board_Imu` 任务绑定串口、解析并
+  发布快照；Shell `imu status/live` 可看实时数据，`imu test/decode` 可离线验证。
 - LC307 接在 **USART3（PD8 TX/PD9 RX，底板 CN10）**，19200 8N1；`Board_Flow` 任务自动
   监听/配置模块并发布快照。离线解析已验证；实机模块接线后待验证。

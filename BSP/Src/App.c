@@ -3,6 +3,7 @@
 #include "Board_Console.h"
 #include "Board_Log.h"
 #include "Board_Flow.h"
+#include "Board_Imu.h"
 #include "Board_Can.h"
 #include "Board_Shell.h"
 #include "Board_Storage.h"
@@ -54,6 +55,9 @@ void App_Init(void)
 
     // LC307 optical flow on USART3 (PD8/PD9, CN10), 19200 8N1.
     Board_Flow_Init();
+
+    // HWT101 gyro on USART2 (PA2/PA3, U14), 115200 8N1.
+    Board_Imu_Init();
 }
 
 static void App_CanRxNotify(void *context)

@@ -1,8 +1,11 @@
-// LetterShell 测试指令：Emm42 电机、CAN1 总线、HWT101 解析器。
+// LetterShell 测试指令：Emm42 电机、CAN1 总线、HWT101 解析器、传感器/电机 bench。
 // 这些命令只用于台架调试，不参与控制逻辑；正式业务请直接调用驱动库 API。
 #include "Board_Shell.h"
 #include "Board_Can.h"
+#include "Board_Flow.h"
+#include "Board_Imu.h"
 #include "shell.h"
+#include "main.h"
 #include "can.h"
 #include "emm42_motor.h"
 #include "hwt101.h"
@@ -496,27 +499,120 @@ static int Shell_ImuTest(Shell *shell)
     return 0;
 }
 
+static int Shell_HexNibble(char c)
+{
+    if ((c >= '0') && (c <= '9'))
+    {
+        return (int)(c - '0');
+    }
+    if ((c >= 'a') && (c <= 'f'))
+    {
+        return (int)(c - 'a') + 10;
+    }
+    if ((c >= 'A') && (c <= 'F'))
+    {
+        return (int)(c - 'A') + 10;
+    }
+    return -1;
+}
+
+static void Shell_ImuPrintLive(Shell *shell)
+{
+    Board_Imu_Snapshot_t snap;
+    uint32_t age_ms;
+
+    if (!Board_Imu_GetSnapshot(&snap))
+    {
+        shellPrint(shell, "imu: snapshot unavailable\r\n");
+        return;
+    }
+    age_ms = (snap.last_frame_ms != 0U) ? (HAL_GetTick() - snap.last_frame_ms) : 0U;
+    shellPrint(shell,
+               "imu: ready=%u frames=%lu yaw=%lu omega=%lu csum_err=%lu age=%lums\r\n",
+               (unsigned)snap.ready, (unsigned long)snap.frames,
+               (unsigned long)snap.yaw_frames,
+               (unsigned long)snap.omega_frames,
+               (unsigned long)snap.checksum_errors,
+               (unsigned long)age_ms);
+    Shell_ImuPrintMilli(shell, "yaw(deg)", snap.yaw_deg);
+    Shell_ImuPrintMilli(shell, "omega(dps)", snap.omega_dps);
+    Shell_ImuPrintMilli(shell, "omega(rad/s)", snap.omega_rad_s);
+}
+
 static int Shell_ImuDecode(Shell *shell, int argc, char **argv)
 {
     uint8_t frame[11];
+    const char *hex;
     int i;
 
-    // argv: imu decode b0 b1 ... b10
-    if (argc < 13)
+    // 22 个连续十六进制字符；LetterShell 最多 8 个参数，不能按空格拆 11 字节。
+    if (argc < 3)
     {
-        shellPrint(shell, "usage: imu decode <11 hex bytes>\r\n");
+        shellPrint(shell, "usage: imu decode <22 hex chars, no spaces>\r\n");
+        return -1;
+    }
+    hex = argv[2];
+    if (strlen(hex) != 22U)
+    {
+        shellPrint(shell, "imu decode: need exactly 22 hex chars\r\n");
         return -1;
     }
     for (i = 0; i < 11; i++)
     {
-        if (Shell_ParseHexByte(argv[i + 2], &frame[i]) != 0)
+        int hi = Shell_HexNibble(hex[i * 2]);
+        int lo = Shell_HexNibble(hex[i * 2 + 1]);
+        if ((hi < 0) || (lo < 0))
         {
-            shellPrint(shell, "imu decode: bad hex '%s'\r\n", argv[i + 2]);
+            shellPrint(shell, "imu decode: bad hex at byte %d\r\n", i);
             return -1;
         }
+        frame[i] = (uint8_t)((hi << 4) | lo);
     }
+    hwt101_init(&s_imu);
     (void)hwt101_parse_bytes(&s_imu, frame, sizeof(frame));
     Shell_ImuPrint(shell);
+    return 0;
+}
+
+static int Shell_ImuLive(Shell *shell, int argc, char **argv)
+{
+    uint32_t duration_ms = 1000U;
+    uint32_t start_ms;
+    uint32_t last_frames = 0U;
+    Board_Imu_Snapshot_t snap;
+
+    if (argc > 2)
+    {
+        duration_ms = (uint32_t)strtoul(argv[2], NULL, 0);
+        if (duration_ms < 100U)
+        {
+            duration_ms = 100U;
+        }
+        if (duration_ms > 10000U)
+        {
+            duration_ms = 10000U;
+        }
+    }
+    start_ms = HAL_GetTick();
+    if (!Board_Imu_GetSnapshot(&snap))
+    {
+        shellPrint(shell, "imu: snapshot unavailable\r\n");
+        return -1;
+    }
+    last_frames = snap.frames;
+    while ((HAL_GetTick() - start_ms) < duration_ms)
+    {
+        if (Board_Imu_GetSnapshot(&snap) && (snap.frames != last_frames))
+        {
+            last_frames = snap.frames;
+            shellPrint(shell, "frame=%lu ", (unsigned long)snap.frames);
+            shellPrint(shell, "yaw_mdeg=%ld omega_mdps=%ld\r\n",
+                       (long)(snap.yaw_deg * 1000.0f),
+                       (long)(snap.omega_dps * 1000.0f));
+        }
+        vTaskDelay(pdMS_TO_TICKS(10U));
+    }
+    Shell_ImuPrintLive(shell);
     return 0;
 }
 
@@ -526,7 +622,8 @@ static int Shell_CmdImu(int argc, char **argv)
 
     if (argc < 2)
     {
-        shellPrint(shell, "imu test | decode <11 hex> | status\r\n");
+        shellPrint(shell,
+                   "imu test | decode <22 hex> | status | live [ms] | init\r\n");
         return -1;
     }
     if (strcmp(argv[1], "test") == 0)
@@ -539,11 +636,266 @@ static int Shell_CmdImu(int argc, char **argv)
     }
     if (strcmp(argv[1], "status") == 0)
     {
-        Shell_ImuPrint(shell);
+        Shell_ImuPrintLive(shell);
         return 0;
     }
-    shellPrint(shell, "imu test | decode <11 hex> | status\r\n");
+    if (strcmp(argv[1], "live") == 0)
+    {
+        return Shell_ImuLive(shell, argc, argv);
+    }
+    if (strcmp(argv[1], "init") == 0)
+    {
+        Board_Imu_RequestInit();
+        shellPrint(shell, "imu: reinit requested\r\n");
+        return 0;
+    }
+    shellPrint(shell, "imu test | decode <22 hex> | status | live [ms] | init\r\n");
     return -1;
+}
+
+static void Shell_BenchPrintFlow(Shell *shell, const Board_Flow_Snapshot_t *flow)
+{
+    int32_t wx_milli = (int32_t)(flow->data.flow_x_rad_s * 1000.0f);
+    int32_t wy_milli = (int32_t)(flow->data.flow_y_rad_s * 1000.0f);
+    int32_t wx_abs = (wx_milli < 0) ? -wx_milli : wx_milli;
+    int32_t wy_abs = (wy_milli < 0) ? -wy_milli : wy_milli;
+
+    shellPrint(shell,
+               "flow: x=%d y=%d wx=%s%ld.%03ld wy=%s%ld.%03ld rad/s q=%u "
+               "valid=%u t=%uus dist=%u ver=%u\r\n",
+               (int)flow->data.flow_x, (int)flow->data.flow_y,
+               (wx_milli < 0) ? "-" : "", (long)(wx_abs / 1000),
+               (long)(wx_abs % 1000),
+               (wy_milli < 0) ? "-" : "", (long)(wy_abs / 1000),
+               (long)(wy_abs % 1000),
+               (unsigned)flow->data.quality, (unsigned)flow->data.valid,
+               (unsigned)flow->data.timespan_us,
+               (unsigned)flow->data.ground_distance,
+               (unsigned)flow->data.version);
+}
+
+static int Shell_BenchSensors(Shell *shell, int argc, char **argv)
+{
+    uint32_t duration_ms = 2000U;
+    uint32_t t0;
+    uint32_t t1;
+    uint32_t elapsed;
+    uint32_t df;
+    uint32_t di;
+    uint32_t flow_age_ms;
+    uint32_t imu_age_ms;
+    uint8_t flow_pass;
+    uint8_t imu_pass;
+    Board_Flow_Snapshot_t f0;
+    Board_Flow_Snapshot_t f1;
+    Board_Imu_Snapshot_t i0;
+    Board_Imu_Snapshot_t i1;
+
+    if (argc > 2)
+    {
+        duration_ms = (uint32_t)strtoul(argv[2], NULL, 0);
+        if (duration_ms < 200U)
+        {
+            duration_ms = 200U;
+        }
+        if (duration_ms > 10000U)
+        {
+            duration_ms = 10000U;
+        }
+    }
+    {
+        uint32_t wait_start = HAL_GetTick();
+        for (;;)
+        {
+            if (!Board_Flow_GetSnapshot(&f0) || !Board_Imu_GetSnapshot(&i0))
+            {
+                shellPrint(shell, "bench sensors: snapshot unavailable\r\n");
+                return -1;
+            }
+            if ((f0.ready && i0.ready) ||
+                ((HAL_GetTick() - wait_start) >= 6000U))
+            {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(100U));
+        }
+    }
+    shellPrint(shell, "bench sensors: window=%lums\r\n",
+               (unsigned long)duration_ms);
+    t0 = HAL_GetTick();
+    vTaskDelay(pdMS_TO_TICKS(duration_ms));
+    t1 = HAL_GetTick();
+    elapsed = (t1 >= t0) ? (t1 - t0) : 1U;
+    if (!Board_Flow_GetSnapshot(&f1) || !Board_Imu_GetSnapshot(&i1))
+    {
+        shellPrint(shell, "bench sensors: snapshot failed\r\n");
+        return -1;
+    }
+    df = (f1.frames >= f0.frames) ? (f1.frames - f0.frames) : 0U;
+    di = (i1.frames >= i0.frames) ? (i1.frames - i0.frames) : 0U;
+    flow_age_ms = (f1.last_frame_ms != 0U) ?
+        (HAL_GetTick() - f1.last_frame_ms) : 0U;
+    imu_age_ms = (i1.last_frame_ms != 0U) ?
+        (HAL_GetTick() - i1.last_frame_ms) : 0U;
+    flow_pass = (f1.ready && f1.valid && (df > 0U)) ? 1U : 0U;
+    imu_pass = (i1.ready && (di > 0U)) ? 1U : 0U;
+
+    shellPrint(shell,
+               "LC307: %s ready=%u valid=%u frames=%lu (+%lu, %luHz) "
+               "csum_err=%lu fmt_err=%lu invalid=%lu config_try=%lu age=%lums\r\n",
+               flow_pass ? "PASS" : "FAIL",
+               (unsigned)f1.ready, (unsigned)f1.valid,
+               (unsigned long)f1.frames, (unsigned long)df,
+               (unsigned long)(((uint64_t)df * 1000U) / elapsed),
+               (unsigned long)f1.checksum_errors,
+               (unsigned long)f1.format_errors,
+               (unsigned long)f1.invalid_frames,
+               (unsigned long)f1.config_attempts,
+               (unsigned long)flow_age_ms);
+    if (f1.frames > 0U)
+    {
+        Shell_BenchPrintFlow(shell, &f1);
+    }
+    shellPrint(shell,
+               "HWT101: %s ready=%u frames=%lu (+%lu, %luHz) yaw=%lu omega=%lu "
+               "csum_err=%lu age=%lums\r\n",
+               imu_pass ? "PASS" : "FAIL",
+               (unsigned)i1.ready, (unsigned long)i1.frames,
+               (unsigned long)di,
+               (unsigned long)(((uint64_t)di * 1000U) / elapsed),
+               (unsigned long)i1.yaw_frames,
+               (unsigned long)i1.omega_frames,
+               (unsigned long)i1.checksum_errors,
+               (unsigned long)imu_age_ms);
+    if (i1.frames > 0U)
+    {
+        Shell_ImuPrintMilli(shell, "imu yaw(deg)", i1.yaw_deg);
+        Shell_ImuPrintMilli(shell, "imu omega(dps)", i1.omega_dps);
+        Shell_ImuPrintMilli(shell, "imu omega(rad/s)", i1.omega_rad_s);
+    }
+    return 0;
+}
+
+static uint8_t Shell_BenchQueryMotor(Shell *shell, emm42_motor_t *motor, long id)
+{
+    emm42_motor_snapshot_t snap;
+    int result = 0;
+
+    result |= emm42_motor_query_position(motor);
+    result |= emm42_motor_query_speed(motor);
+    result |= emm42_motor_query_status(motor);
+    result |= emm42_motor_query_homing_status(motor);
+    result |= emm42_motor_query_voltage(motor);
+    result |= emm42_motor_query_current(motor);
+    result |= emm42_motor_query_encoder(motor);
+    result |= emm42_motor_query_version(motor);
+    if (result != 0)
+    {
+        shellPrint(shell, "bench motor: one or more queries failed to send\r\n");
+    }
+    vTaskDelay(pdMS_TO_TICKS(100U));
+    Shell_MotorPrintSnapshot(shell, id);
+    emm42_motor_get_snapshot(motor, &snap);
+    return snap.ack_fresh;
+}
+
+static int Shell_BenchMotor(Shell *shell, int argc, char **argv)
+{
+    long id;
+    long rpm = 60;
+    long duration_ms = 1000;
+    uint16_t speed_rpm;
+    uint8_t dir;
+    emm42_motor_t *motor;
+    uint8_t ack_run;
+    uint8_t ack_final;
+    int rc = 0;
+
+    if ((argc < 3) || (Shell_ParseLong(argv[2], &id) != 0) ||
+        (id <= 0) || (id > 255))
+    {
+        shellPrint(shell, "usage: bench motor <id> [rpm] [ms]\r\n");
+        return -1;
+    }
+    if ((argc > 3) && (Shell_ParseLong(argv[3], &rpm) != 0))
+    {
+        shellPrint(shell, "bench motor: bad rpm\r\n");
+        return -1;
+    }
+    if ((argc > 4) && (Shell_ParseLong(argv[4], &duration_ms) != 0))
+    {
+        shellPrint(shell, "bench motor: bad duration\r\n");
+        return -1;
+    }
+    if ((rpm == 0) || (rpm < -600) || (rpm > 600))
+    {
+        shellPrint(shell, "bench motor: rpm must be -600..-1 or 1..600\r\n");
+        return -1;
+    }
+    if ((duration_ms < 200) || (duration_ms > 5000))
+    {
+        shellPrint(shell, "bench motor: duration 200..5000 ms\r\n");
+        return -1;
+    }
+    motor = Shell_MotorFind(id);
+    if (motor == NULL)
+    {
+        if (Shell_MotorInit(shell, id) != 0)
+        {
+            return -1;
+        }
+        motor = Shell_MotorFind(id);
+        if (motor == NULL)
+        {
+            return -1;
+        }
+    }
+    dir = (rpm < 0) ? EMM42_DIR_CCW : EMM42_DIR_CW;
+    speed_rpm = (uint16_t)((rpm < 0) ? -rpm : rpm);
+    shellPrint(shell,
+               "bench motor: id=%ld rpm=%ld ms=%ld; enable -> speed -> query -> "
+               "stop/disable\r\n",
+               id, rpm, duration_ms);
+    rc |= emm42_motor_set_enable(motor, 1U);
+    rc |= emm42_motor_set_speed(motor, dir, speed_rpm, 10U,
+                                EMM42_SYNC_DISABLE);
+    if (rc != 0)
+    {
+        shellPrint(shell, "bench motor: enable/speed send failed\r\n");
+    }
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)duration_ms));
+    ack_run = Shell_BenchQueryMotor(shell, motor, id);
+    (void)emm42_motor_stop(motor);
+    (void)emm42_motor_set_enable(motor, 0U);
+    vTaskDelay(pdMS_TO_TICKS(100U));
+    shellPrint(shell, "bench motor: stop/disable sent; final snapshot:\r\n");
+    ack_final = Shell_BenchQueryMotor(shell, motor, id);
+    shellPrint(shell, "bench motor: %s (reply=%u/%u)\r\n",
+               ((ack_run != 0U) || (ack_final != 0U)) ? "PASS" : "FAIL",
+               (unsigned)ack_run, (unsigned)ack_final);
+    return 0;
+}
+
+static int Shell_CmdBench(int argc, char **argv)
+{
+    Shell *shell = Board_Shell_Get();
+
+    if (argc < 2)
+    {
+        shellPrint(shell,
+                   "bench sensors [ms] | bench motor <id> [rpm] [ms]\r\n");
+        return 0;
+    }
+    if (strcmp(argv[1], "sensors") == 0)
+    {
+        return Shell_BenchSensors(shell, argc, argv);
+    }
+    if (strcmp(argv[1], "motor") == 0)
+    {
+        return Shell_BenchMotor(shell, argc, argv);
+    }
+    shellPrint(shell, "bench sensors [ms] | bench motor <id> [rpm] [ms]\r\n");
+    return 0;
 }
 
 SHELL_EXPORT_CMD(
@@ -554,4 +906,7 @@ SHELL_EXPORT_CMD(
     can, Shell_CmdCan, show CAN1 bus status);
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
-    imu, Shell_CmdImu, HWT101 parser test commands);
+    imu, Shell_CmdImu, HWT101 live/parser test commands);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    bench, Shell_CmdBench, sensors/motor bench: bench sensors [ms] | bench motor <id> [rpm] [ms]);

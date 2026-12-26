@@ -15,7 +15,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | SD/FAT | SDIO 4-bit 24MHz，**纯 DMA**（DMA2 Stream3/6，PFCTRL + 4-beat 突发），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
-| 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
+| 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte` |
 
 ### 引脚映射
@@ -30,7 +30,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | SDIO | PC8..PC12(D0..D3,CK)、PD2(CMD) |
 | SD CD | PA15，上拉输入，插入时低电平 |
 | 调试串口 | PA9(TX)/PA10(RX)，USART1 |
-| HWT101 | PA2(TX)/PA3(RX)，USART2（驱动库未绑定串口任务） |
+| HWT101 | PA2(TX)/PA3(RX)，USART2，115200 8N1；`Board_Imu` 已绑定（`imu` 任务） |
 | LC307 光流 | PD8(TX3)/PD9(RX3)，USART3，底板 CN10；19200 8N1，`Board_Flow` 任务自动监听/配置 |
 | 扩展串口 | PD8/PD9=USART3（LC307）、PA0/PA1=UART4、PC6/PC7=USART6（留给 K230/其他） |
 | CAN1 | PD1(TX)/PD0(RX)，经底板 U10 → CN3 |
@@ -59,12 +59,13 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Perf.c` + `BSP/Inc/Board_Perf.h`：DWT CYCCNT（168 MHz）作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 用它算各任务 CPU%。
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
-- `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 解析器）。
+- `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 实时/离线解析）、`bench`（电机/传感器自动测试）。
 - `BSP/Src/Board_ShellFlow.c`：`flow status/test/init/decode`（LC307 光流快照、实时帧、离线解析）。
 - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
+- `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
@@ -156,8 +157,12 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `motor raw <id> <hex...>` | 发原始命令（含功能码与校验字节，不含地址） |
 | `can` | 打印 CAN1 启动状态、ESR、TEC/REC/LEC/BOFF |
 | `imu test` | 用已知帧（+90°、+1000dps）自测解析器 |
-| `imu decode <11 hex>` | 喂一帧原始数据并打印解析结果 |
-| `imu status` | 打印最近一次 yaw/omega 和帧计数 |
+| `imu decode <22 hex>` | 喂一帧原始数据（22 个连续十六进制字符）并打印解析结果 |
+| `imu status` | 打印 HWT101 实时快照：yaw/omega、帧数、校验错误、数据年龄 |
+| `imu live [ms]` | 在时间窗内每来一帧打印一次（默认 1000 ms，最大 10000 ms） |
+| `imu init` | 重新初始化 USART2 / HWT101 接收 |
+| `bench sensors [ms]` | 同时采样 LC307 + HWT101，打印帧率/PASS/FAIL（无模块时最多等 6 s） |
+| `bench motor <id> [rpm] [ms]` | 自动测试 Emm42：enable → speed → query → stop/disable（默认 60 rpm/1 s，rpm ±1..600） |
 | `flow status` | LC307 快照：ready/valid、帧数、校验/格式/无效帧、config 重试、数据年龄、最新帧 |
 | `flow test [ms]` | 在时间窗内每来一帧打印一次（默认 1000 ms，最大 10000 ms） |
 | `flow init` | 请求后台重新监听/配置 LC307 |
@@ -173,9 +178,11 @@ motor pos 1 32000 rel 600 10
 motor query 1
 ```
 
-注意：`imu test/decode` 只验证解析算法，不代替真实串口；HWT101 还没绑定 USART。
-`flow decode` 同样可离线验证 LC307 解析器；实机需把模块接 CN10（TX/RX 交叉、共地、5V），
-`flow status` 中 `ready=1` 才表示模块已初始化并收到帧。
+注意：`imu test/decode` 只验证解析算法，不代替真实串口；实时数据用 `imu status/live`
+（HWT101 已绑定 USART2/U14，115200）。`flow decode` 同样可离线验证 LC307 解析器；实机需把模块
+接 CN10（TX/RX 交叉、共地、5V），`flow status` 中 `ready=1` 才表示模块已初始化并收到帧。
+`bench sensors` 适合一键验证两个传感器；`bench motor` 会让电机短时转动，执行前确认机构安全。
+完整台架步骤/预期输出/结果记录表见 [Docs/BenchTest.md](../Docs/BenchTest.md)。
 
 ## 第三方库位置（全部在工程内）
 
@@ -192,8 +199,8 @@ motor query 1
   修正，命令扩展为启停、速度/位置、同步、回零、校准、清位置、解除堵转以及状态/
   电压/电流/编码器/脉冲读取等（详见库内 README）。旧的 0xFB（Emm57）接口不再包含。
 - `Drivers/HWT101`：从共享库 `OpenLib\驱动\HWT101` 复制的纯解析库；不占用 HAL_UART
-  回调。新板 HWT101 接在 **USART2（PA2/PA3）**，但解析库尚未绑定到串口接收任务
-  （USART1 已给 LetterShell；下一步在阶段 2 接入 USART2 RX 中断/DMA 与解析任务）。
+  回调。新板 HWT101 接在 **USART2（PA2/PA3，U14）**，115200 8N1；`Board_Imu` 已绑定
+  USART2（`USART2_IRQHandler` 只入 StreamBuffer，`imu` 任务解析并发布快照）。
 - `Drivers/LC307`：优象/WHEELTEC LC307 光流解析与配置命令库（纯 C，不依赖 HAL/RTOS）。
   手册/配置表/官方 F4 例程见 `资料/光流计/WHEELTEC LC307光流模块附送资料`；协议和接线见
   [Docs/OpticalFlow_LC307.md](../Docs/OpticalFlow_LC307.md)。应用层 `Board_Flow` 绑定
@@ -229,9 +236,10 @@ make -j8
 - `build/Mangguo.hex`
 - `build/Mangguo.bin`
 
-当前构建结果（`arm-none-eabi-size`，2026-12-26 加入 LC307/`Board_Flow` 后）：
-text 95688、data 41092、bss 46696，CCM 中另有 40KB FreeRTOS heap（空闲 14640 B）。
-（含 `cpu`/`lograte`、run-time stats、`flow` 任务与 LC307 配置表；日志 CPU 占用实测见
+当前构建结果（`arm-none-eabi-size`，2026-12-26 加入 HWT101/`Board_Imu` 与 `bench` 后）：
+text 99852、data 41092、bss 46792，CCM 中另有 40KB FreeRTOS heap（新增 `imu` 任务后
+预计空闲约 12KB，待上板 `heap` 确认）。
+（含 `cpu`/`lograte`、run-time stats、`flow`、`imu` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1。）
 `text` 已包含日志命令与 `sdblk` 诊断；LVGL 未链接。LetterShell 上游的
 strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
@@ -272,12 +280,13 @@ exit
    - 删除 CubeMX 重新生成的 `SVC_Handler`、`PendSV_Handler`、`SysTick_Handler`（FreeRTOS 接管）。
    - `TIM6_DAC_IRQHandler` 中必须有 `HAL_TIM_IRQHandler(&htim6);`（CubeMX 6.5 生成的是空函数体）；
      本工程把它放在 `USER CODE BEGIN TIM6_DAC_IRQn 0` 内，CubeMX 重新生成时会保留。
-2. USART3 / LC307
-   - `USART3_IRQHandler` 由 `BSP/Src/Board_Flow.c` 定义（Direct register + StreamBuffer），
-     `.ioc` 未开启 USART3 全局中断；若在 CubeMX 中打开 USART3 global interrupt，生成后
-     必须删除 `stm32f4xx_it.c` 里的同名 handler，否则链接重复。
-   - `Board_Flow` 运行时会 `HAL_UART_Init(&huart3)` 并把波特率设为 **19200**；`MX_USART3_UART_Init`
-     的 115200 会被覆盖，重新生成后不要改回 `Board_Flow` 的逻辑。
+2. USART3 / LC307、USART2 / HWT101
+   - `USART3_IRQHandler` 由 `BSP/Src/Board_Flow.c` 定义，`USART2_IRQHandler` 由
+     `BSP/Src/Board_Imu.c` 定义（均为 Direct register + StreamBuffer）。`.ioc` 未开启 USART2/3
+     全局中断；若在 CubeMX 中打开对应 global interrupt，生成后必须删除 `stm32f4xx_it.c`
+     里的同名 handler，否则链接重复。
+   - `Board_Flow` 运行时把 USART3 设为 **19200**，`Board_Imu` 把 USART2 设为 **115200**；
+     `MX_USART3_UART_Init` 的 115200 会被 `Board_Flow` 覆盖，重新生成后不要改回逻辑。
 3. `Core/Src/sdio.c`
    - `HAL_SD_Init` / `HAL_SD_ConfigWideBusOperation` 失败时改为 `return`，不要 `Error_Handler()`；
      没插卡时不能死机。PA15 卡检测在 `USER CODE BEGIN SDIO_Init 0` 中，CubeMX 会保留。
@@ -314,7 +323,8 @@ exit
 1. 上电看串口是否输出 `CAN1 start OK` 和 FatFs 挂载信息，输入 `help` / `sdinfo`；
 2. 电机：先 `motor init <地址>`，再 `motor enable <id> 1`、`motor speed <id> 100` 看是否转动，
    `motor query <id>` 检查电压/电流/位置回传；`can` 看 TEC/REC 是否正常；
-3. 陀螺仪：`imu test` 验证解析器输出 +90°/1000dps；接好串口后用 `imu decode` 试真实帧；
+3. 陀螺仪：`imu test` 验证解析器输出 +90°/1000dps；接好 USART2/U14 后用 `imu status`/`imu live 1000` 看真实帧；
+   传感器一键验证用 `bench sensors 2000`；
 4. 插入卡后 `sdmount`、`sdinfo`、`sdtest`；
 5. 看屏幕是否出现 Mangguo UI（PA6 背光应被 `Board_Lcd_SetBacklight(1)` 拉高；PC4/PC5 接 DC/RST）；
 6. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S

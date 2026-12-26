@@ -184,6 +184,19 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
     无 warning；上板 `flow status` 未接模块时 `ready=0`、`config_try` 递增（正常重试）；
   - **待接线**：把模块接 CN10（+5V、GND、模块 TX→PD9/RX3、模块 RX→PD8/TX3），上电后
     `flow status`/`flow test 1000`；若实际接 CN2(UART4)/CN9(USART6) 则需改绑定。
+- [x] 2026-12-26 **HWT101 实时接入 + 电机/传感器自动台架测试**：
+  - `BSP/Src/Board_Imu.c` + `Board_Imu.h`：USART2（PA2/PA3，U14）115200 8N1；RX 中断只写
+    StreamBuffer，`imu` 任务（prio 2、512 字栈）解析 HWT101 并发布互斥量快照
+    `Board_Imu_Snapshot_t`；`USART2_IRQHandler` 定义在 `Board_Imu.c`；无数据 3s 标记不 ready。
+  - `imu` 命令：`test`（离线 +90°/1000dps）、`decode <22 hex>`（修复 LetterShell 8 参数上限，
+    改为连续 22 个 hex）、`status`/`live [ms]`（实时）、`init`（重新初始化 USART2）。
+  - `bench` 命令（`Board_ShellTest.c`）：`bench sensors [ms]` 同时采样 LC307 + HWT101，
+    输出帧率/质量/校验错误/PASS/FAIL（未 ready 时最多等 6s）；`bench motor <id> [rpm] [ms]`
+    自动 enable→speed→query→stop/disable，默认 60 rpm/1s，rpm ±1..600，查询后用
+    `ack_fresh` 给出 reply/PASS/FAIL；执行前需确认机构安全。
+  - 验证：构建 `text 99852 / data 41092 / bss 46792`，无 warning；当前板子未连接
+    （COM18/ST-Link 均未枚举），实机 `imu`/`bench` 结果待上板后补测；离线 `imu test/decode`
+    与 `flow decode` 的解析逻辑已自测。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -203,9 +216,9 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 95688、data 41092、bss 46696**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 14640 字节（含 log 任务 2048 字、flow 任务 1024 字 +
-  run-time stats 后）。
+  **text 99852、data 41092、bss 46792**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 新增 `imu` 任务（512 字）后预计约 12KB 空闲
+  （待上板 `heap` 确认；此前 14640 字节）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
   （DWT CYCCNT 168MHz，`BSP/Src/Board_Perf.c`）；Shell `cpu [ms]`、`lograte [hz] [seconds]`。
   100Hz 64B 日志总 CPU busy 0.5%；500Hz 2.0%；空载 0.1%。
@@ -238,14 +251,16 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1/调用 `Board_Flow_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1/调用 `Board_Flow_Init()`/`Board_Imu_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
 | [BSP/Src/Board_ShellLog.c](BSP/Src/Board_ShellLog.c) | `log info/write/flush/ls/dump/bench`、`lograte`、`cpu`；`log write` 手动日志立即 flush，`log dump` 回读解析 |
 | [BSP/Src/Board_Perf.c](BSP/Src/Board_Perf.c) / [Board_Perf.h](BSP/Inc/Board_Perf.h) | DWT CYCCNT 作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 计算任务 CPU% |
 | [BSP/Src/Board_Flow.c](BSP/Src/Board_Flow.c) / [Board_Flow.h](BSP/Inc/Board_Flow.h) | LC307 光流绑定 USART3（PD8/PD9，CN10，19200）；RX ISR→StreamBuffer，`flow` 任务监听/配置/解析/快照；`USART3_IRQHandler` 在此 |
+| [BSP/Src/Board_Imu.c](BSP/Src/Board_Imu.c) / [Board_Imu.h](BSP/Inc/Board_Imu.h) | HWT101 绑定 USART2（PA2/PA3，U14，115200）；RX ISR→StreamBuffer，`imu` 任务解析/快照；`USART2_IRQHandler` 在此 |
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
+| [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
 | [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 收尾 4 word 根因与 PFCTRL 修复 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
@@ -255,7 +270,8 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
 | [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
 | [Drivers/Emm42](Drivers/Emm42/README.md) | Emm42 V5.0 CAN 驱动库，ISR 入队、任务解析、快照读取 |
-| [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3)，尚未绑定串口任务** |
+| [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3，U14)，已由 `Board_Imu` 绑定** |
+| [Docs/BenchTest.md](Docs/BenchTest.md) | 电机/传感器台架测试步骤、预期输出、结果记录表（HWT101/LC307/bench） |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/KF](Model/KF/)、[Model/Lqr](Model/Lqr/) | 空目录，疑似为后续 Kalman/LQR 预留，待确认 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
@@ -381,7 +397,8 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
    HSI；是否切 HSE（需 `RCC.PLLSourceVirtual=RCC_PLLSOURCE_HSE`、PLLM 8→4，保持 168MHz）。
 3. TIM1：CH2/CH3 当前是 Output Compare（TIMING，无波形），是否改成 PWM Generation；当前
    Prescaler=0、Period=65535（约 2.56kHz）是否匹配 J1~J4 负载（标准舵机通常要 50Hz）。
-4. HWT101：USART2 波特率保持 115200 是否匹配模块默认；U14-8 VCC 硬件未连；何时绑定解析任务。
+4. HWT101：已绑定 USART2/115200（`Board_Imu`）；待实机确认模块默认波特率、U14-8 VCC 供电；
+   `imu status/live` 的 yaw/omega/帧率。
 5. 「双 DMA」具体含义（SDIO 双流 / 乒乓缓冲 / 其他）；日志频率、内容、掉电要求。
    现状：日志已用「32KB 环形缓冲 + 4KB 批量 + 4MB 分段」，SDIO 传输是 **4-bit 24MHz 纯 DMA**
    （PFCTRL + 4-beat）；DWT run-time stats 实测 100Hz 总 CPU busy **0.5%**、500Hz **2.0%**；
@@ -415,8 +432,9 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 2. 阶段 1：日志工具函数 + CPU 占用实测已完成（`Board_Log` + `log`/`cpu`/`lograte`，见
    [Docs/Logging.md](Docs/Logging.md)）；下一步接入真实传感器数据、在 LQR/EKF 任务存在时复核
    100Hz 抖动；LVGL 显示待换屏恢复。
-3. 阶段 2：LC307 光流（驱动/配置已入库，USART3/CN10）→ **接模块上板验证 `flow` 并标定** →
-   HWT101 USART2 绑定 → 编码器/光流/陀螺仪接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
+3. 阶段 2：**先上板跑 `imu status`、`flow status`、`bench sensors 2000`、`bench motor <id> 60 1000`**
+   （步骤见 [Docs/BenchTest.md](Docs/BenchTest.md)）→ 接模块验证 LC307/HWT101 并标定 →
+   编码器/光流/陀螺仪接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
 5. 每个阶段完成后更新本文件；重要决定写进「变更日志」。
 
@@ -566,3 +584,10 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   后验证 `flow status`/`flow test` 并标定高度/符号。
   共享库副本已放到 `D:\micor_process_prj\OpenLib\驱动\LC307`（与工程 `Drivers/LC307` 源码同步），
   并更新该目录 `README.md`（三项驱动库说明）。
+- **2026-12-26（HWT101 实时接入 + bench 台架测试）**：新增 `Board_Imu`（USART2/115200，
+  `imu` 任务 + 快照，`USART2_IRQHandler`）；`imu` 命令补实时 `status/live/init`，修复
+  `imu decode` 为 22 个连续 hex；`bench sensors [ms]` 同时采样 LC307+HWT101 并给 PASS/FAIL，
+  `bench motor <id> [rpm] [ms]` 自动 enable/speed/query/stop/disable 并给 reply/PASS/FAIL；
+  新增 [Docs/BenchTest.md](Docs/BenchTest.md)。构建 `text 99852 / data 41092 / bss 46792`，
+  无 warning；主机侧 HWT101/LC307 解析样例通过（yaw=90、omega=1000、flow x=1 y=-2 q=245）。
+  当前板子未连接（COM18/ST-Link 未枚举），`imu`/`bench` 实机结果待上板补测。
