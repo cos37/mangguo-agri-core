@@ -5,10 +5,9 @@
 // critical section, no SD access). A low-priority "log" task drains the ring
 // in 4KB batches and appends them to 4MB segment files 0:/LOGxxxx.BIN.
 //
-// Current SD transport: SDIO 4-bit 24MHz interrupt/FIFO mode (`Board_Sd` uses
-// HAL_SD_ReadBlocks_IT/WriteBlocks_IT). The HAL SDIO DMA path on this board
-// repeatedly left the last 16 bytes untransferred (NDTR=4, timeout); it is
-// kept for future work but the logging path is independent of that detail.
+// SD transport: SDIO 4-bit 24MHz DMA (DMA2 Stream3/6, PFCTRL=1 + 4-beat
+// bursts); see Board_Sd.c and Docs/Logging.md. The logger does not depend on
+// the SD transport details.
 //
 // Record header (12 bytes LE):
 //   magic u16 | version u8 | type u8 | timestamp_ms u32 | length u16 | flags u16

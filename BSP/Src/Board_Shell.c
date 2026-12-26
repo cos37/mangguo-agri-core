@@ -105,7 +105,7 @@ static int Shell_CmdSdBlk(int argc, char *argv[])
 
 static int Shell_CmdSdTest(int argc, char *argv[])
 {
-    static const char payload[] = "Mangguo SDIO IT FIFO ping-pong + FatFs test\r\n";
+    static const char payload[] = "Mangguo SDIO DMA PFCTRL + FatFs test\r\n";
     char readback[sizeof(payload)] = {0};
     FIL file;
     UINT written = 0;

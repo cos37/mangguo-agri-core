@@ -31,12 +31,19 @@ FatFs f_write → 0:/LOG0001.BIN、LOG0002.BIN …（每 4 MB 自动换文件）
 | 最大单条 payload | 2048 B | 更大的数据由调用方分片 |
 | 任务栈 | 2048 words | FreeRTOS heap 中分配；初始化后 heap 剩余约 19 KB |
 
-**当前 SD 传输方式**：SDIO 4-bit、24 MHz、**中断/FIFO 模式**（`HAL_SD_ReadBlocks_IT` /
-`HAL_SD_WriteBlocks_IT`）。这样日志任务调用 FatFs 时不会阻塞生产者；SDIO 每次 FIFO 中断搬
-32 B，批量 4 KB 写入。SDIO DMA（DMA2 Stream3/6）在硬件上能启动并搬完 124/128 个 word，
-但收尾总是剩 4 个 word（NDTR=4）然后超时；轮询和中断模式都正常。DMA 通道、时钟和优先级
-已配置好，等这个问题解决后只需把 `Board_Sd` 的 `StartRead/StartWrite` 换回
-`HAL_SD_*_DMA`，日志模块不需要改。**当前不声称日志使用 DMA。**
+**当前 SD 传输方式**：SDIO 4-bit、24 MHz、**纯 DMA**（DMA2 Stream3 RX / Stream6 TX，
+`HAL_SD_ReadBlocks_DMA` / `WriteBlocks_DMA`），512 B 块级乒乓。日志任务调用 FatFs 时
+DMA 搬运，不阻塞生产者；日志只负责 32 KB 环形缓冲和 4 KB 批量。
+
+> **DMA 收尾 4 word 的根因与修复**：RM0090 31.3.2「SDIO/DMA interface」要求 SDIO DMA 把
+> **SDIO 设为流控制器（`DMA_SxCR.PFCTRL=1`）** 并使用 **4-beat 突发**；ST HAL 的
+> `HAL_SD_*_DMA` 默认用 DMA 做流控制器（`PFCTRL=0`），在本板上每块收尾会剩 4 个 word：
+> 读时 FIFO 里还留 16 B（NDTR=4，`RXDAVL` 置位），写时卡等最后 16 B、数据超时
+> （NDTR=4、DCOUNT=16）。修复方法是在 `Core/Src/sdio.c` 的 SDIO RX/TX DMA 初始化中设置
+> `Mode = DMA_PFCTRL`、`FIFOMode = ENABLE`、`MemBurst/PeriphBurst = INCR4`，并让 SDIO
+> 工作在 4-bit/24 MHz。这样读/写都完整收尾，不需要 CPU 补读/补写尾字，日志也就真正走 DMA。
+> 注意：`HAL_SD_ReadBlocks_DMA` 只按 1 块调用（`Board_Sd` 始终一次 512 B），FatFs 的多扇区
+> 访问由 `disk_read/disk_write` 逐块循环；SDIO 多块 DMA 模式未启用/未验证。
 
 ## 3. 记录格式
 
@@ -111,24 +118,28 @@ log dump: 0:/LOG0001.BIN
 log dump: 1 record(s) shown
 ```
 
-## 6. 上板验证（2026-12-25，1 GB microSD）
+## 6. 上板验证（2026-12-26，1 GB microSD）
 
 - SD 卡：`sdinfo` → `CD=yes init=yes type=SDSC blocks=1966080 size=512`，容量约 960 MB；
-  `sdmount` → `f_mount(0:)=0 (OK)`；`sdtest` → `PASS (res=0 written=45 read=45)`。
-- 首次加入 1 GB 卡时 `sdmount` 失败。排查发现：轮询读扇区正常；SDIO DMA 在 4-bit/24MHz
-  与 1-bit/8MHz 下都在 NDTR=4 处超时；改用中断/FIFO 模式后 4-bit/24MHz 正常挂载和读写。
-  同时修正了 `MX_DMA_Init()` 早于 `MX_SDIO_SD_Init()` 的初始化顺序，并在
-  `HAL_SD_MspInit` 里先开 DMA2 时钟（否则 DMA 流寄存器写入被忽略）。
-- 手动日志：`log write test1` → `LOG0001.BIN` 17 B；`log dump` 解析正确。
-- 传感器批量：`log bench 1000` → `accepted=985`、`dropped=1140 B`（约 15 条）、
-  `LOG0002.BIN` 74860 B；说明 32 KB 环形缓冲能吸收突发，4 kHz 级别的持续写入会丢少量记录
-  （正常传感器 50–500 Hz 级别余量充足）。
-- 当前构建：`text 89236 / data 41092 / bss 45680`；FreeRTOS heap 空闲 19360 B（含 log 任务栈）。
+  `sdmount` → `f_mount(0:)=0 (OK)`；`sdtest` → `PASS (res=0 written=38 read=38)`。
+- DMA 排查与修复：最初 `sdmount` 失败，轮询/IT 模式可读；用临时 `sddma` 诊断（已移除）读到 DMA 启动后
+  NDTR=128，但收尾 NDTR=4，SDIO FIFO 中残留 4 个词（`RXDAVL=1`，读 FIFO 得到块尾 16 B）；
+  写方向同样 NDTR=4、DCOUNT=16、卡等 16 B。对照 RM0090 31.3.2 后改为 **PFCTRL=1（SDIO 流控制器）
+  + 4-beat 突发 + FIFO full**，4-bit/24 MHz 下读写与 FatFs 全部通过；同时保留
+  `MX_DMA_Init()` 早于 `MX_SDIO_SD_Init()`、`HAL_SD_MspInit` 先开 DMA2 时钟、DMA 中断优先级
+  高于 SDIO 的修正。
+- 手动日志（DMA）：`log write dma test` → `LOG0003.BIN` 20 B；`log dump` 解析正确。
+- 传感器批量（DMA）：`log bench 300` → `accepted=300`、`dropped=0`，`LOG0003.BIN` 22820 B；
+  `log bench 1000` → `accepted=927`、`dropped=5548 B`（约 73 条，4 kHz 突发下环满），
+  `LOG0003.BIN` 93272 B。正常 50–500 Hz 传感器速率余量充足。
+- 当前构建（去掉临时 `sddma` 诊断后）：`text 89692 / data 41092 / bss 45680`；
+  FreeRTOS heap 空闲 19360 B（含 log 任务栈）。
 
 ## 7. 已知限制 / 下一步
 
-- **SDIO DMA 未用于日志**：见第 2 节。若必须用 DMA，需要继续定位 SDIO FIFO 最后 4 word
-  未搬完的问题；日志模块对此无耦合。
+- **SDIO DMA 约束**：必须保持 `DMA_PFCTRL` + 4-beat 突发（见第 2 节）；若改回
+  `DMA_NORMAL`，会重新出现收尾 4 word 缺失。`Board_Sd` 按 1 块（512 B）调用 DMA；多块 DMA
+  模式未启用/未验证。
 - **时间戳**是上电毫秒，不是日历时间；采集数据时可用会话/文件序号区分。
 - **掉电**：每 16 KB / flush 才 `f_sync`，最后几 KB 可能丢；关键事件可主动 `log write`/flush。
 - **文件清理**：当前不自动删除旧 `LOG*.BIN`；1 GB 卡写满后需手动删除或加淘汰策略。

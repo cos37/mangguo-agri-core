@@ -1,17 +1,17 @@
 // ---------------------------------------------------------------------------
 // SDIO card driver + FatFs diskio backend.
 //
-// Current transport: SDIO interrupt/FIFO mode (HAL_SD_ReadBlocks_IT /
-// HAL_SD_WriteBlocks_IT), 4-bit bus at 24MHz, 512-byte bounce buffers.
-// Two buffers are still used as a block-level ping-pong pipeline:
+// Transport: SDIO DMA (DMA2 Stream3/6 Channel4), 4-bit bus at 24MHz,
+// 512-byte bounce buffers. Two buffers form a block-level ping-pong pipeline:
 //   read : start the next sector while the CPU copies the completed sector.
 //   write: stage the next sector while the current one is on the wire.
 //
-// The SDIO DMA path (DMA2 Stream3/6) is configured and initialized, but on
-// this board/card HAL_SD_*_DMA transfers repeatedly stalled with the last
-// 4 words untransferred (NDTR=4) and timed out, while polling and IT mode
-// both work. IT mode is therefore the working transport until the DMA
-// completion issue is solved; see Docs/Logging.md.
+// SDIO DMA uses PFCTRL=1 (peripheral flow controller) + 4-beat peripheral/
+// memory bursts (see RM0090 31.3.2 "SDIO/DMA interface"). With DMA as the
+// flow controller (PFCTRL=0) SDIO's FIFO-half-full request stopped 4 words
+// short: read left 4 words in the FIFO (NDTR=4), write failed with the card
+// waiting for 16 bytes. With PFCTRL=1 both directions complete; see
+// Core/Src/sdio.c and Docs/Logging.md.
 // DMA requires 512-byte buffers aligned to 4 bytes (SDIO FIFO is 32-bit).
 // ---------------------------------------------------------------------------
 #include "Board_Sd.h"
@@ -218,7 +218,7 @@ static uint8_t Board_Sd_StartRead(uint32_t sector, uint8_t *buf)
 {
     Board_Sd_DrainDone();
     hsd.ErrorCode = HAL_SD_ERROR_NONE;
-    if (HAL_SD_ReadBlocks_IT(&hsd, buf, sector, 1U) != HAL_OK)
+    if (HAL_SD_ReadBlocks_DMA(&hsd, buf, sector, 1U) != HAL_OK)
     {
         Board_Sd_MarkError();
         return 0;
@@ -230,7 +230,7 @@ static uint8_t Board_Sd_StartWrite(uint32_t sector, uint8_t *buf)
 {
     Board_Sd_DrainDone();
     hsd.ErrorCode = HAL_SD_ERROR_NONE;
-    if (HAL_SD_WriteBlocks_IT(&hsd, buf, sector, 1U) != HAL_OK)
+    if (HAL_SD_WriteBlocks_DMA(&hsd, buf, sector, 1U) != HAL_OK)
     {
         Board_Sd_MarkError();
         return 0;

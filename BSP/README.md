@@ -12,7 +12,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | --- | --- |
 | FreeRTOS | V11.1.0（内核在 `OpenLib/FreeRTOS`），配置在 `BSP/Inc/FreeRTOSConfig.h`，heap_4 的 40KB 缓冲区由 `BSP/Src/FreeRTOS_Heap.c` 放入 CCMRAM；SysTick/PendSV/SVC 由 FreeRTOS 接管；HAL 时基改为 TIM6 |
 | 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；右半屏硬件拉扯、左半屏正常 |
-| SD/FAT | SDIO 4-bit 24MHz，**当前中断/FIFO 模式**（DMA2 Stream3/6 已配但收尾剩 4 word 挂起），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
+| SD/FAT | SDIO 4-bit 24MHz，**纯 DMA**（DMA2 Stream3/6，PFCTRL + 4-beat 突发），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，暂未绑定串口） |
@@ -51,7 +51,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Lvgl.c`：LVGL 显示驱动、双 draw buffer、UI 和定时刷新（**当前不启用**，无任务引用，链接器已移除）。
 - `BSP/Src/Board_Logo.c` + `Board_LogoImage.c`：`肥鱼图2.png` 映射到 80×80 RGB565，左侧 `(0,0)..(80,80)` 显示、其余黑；`logo` 可切左/右/两侧。右半屏有硬件拉扯，默认放健康的左半屏。
 - `BSP/Src/Board_ShellLcdTest.c`：`logo` 与 `lcdtest` 命令（半屏 logo、纯色、彩条、棋盘格、SPI 分频）。
-- `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、当前用 `HAL_SD_ReadBlocks_IT`/`WriteBlocks_IT` 的块级乒乓读写、FatFs `disk_*` 接口；DMA 通道已配但当前未用于传输。
+- `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA（PFCTRL + 4-beat）块级乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
 - `BSP/Src/Board_Log.c` + `BSP/Inc/Board_Log.h`：日志子系统（32 KB 环形缓冲、4 KB 批量、4 MB 分段、手动/传感器 API、回读）。
 - `BSP/Src/Board_ShellLog.c`：`log info/write/flush/ls/dump/bench` 命令。
@@ -112,11 +112,11 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - FatFs 源码来自 `https://github.com/STMicroelectronics/stm32-mw-fatfs`，已复制到工程内 `OpenLib/FatFs`（R0.16）。
 - `ffconf.h`：LFN=2（线程安全情况下不能用 LFN=1 的静态缓冲）、`FF_FS_REENTRANT=1`、512B 扇区、无 RTC、无 exFAT。
 - FreeRTOS 互斥量通过 `ff_mutex_*` 提供，因此 Shell 命令和以后其他任务访问 FatFs 是串行化的。
-- **当前传输是 SDIO 中断/FIFO 模式**（4-bit、24MHz）：`Board_Sd` 用两块 512B SRAM 缓冲做块级乒乓，`HAL_SD_ReadBlocks_IT` / `HAL_SD_WriteBlocks_IT` 搬运：
+- **当前传输是 SDIO DMA**（4-bit、24MHz）：`Board_Sd` 用两块 512B SRAM 缓冲做块级乒乓，`HAL_SD_ReadBlocks_DMA` / `HAL_SD_WriteBlocks_DMA` 每次 1 块搬运：
   - 读：当前块完成后立刻启动下一块，同时 CPU 拷贝当前块到 FatFs 目标；
   - 写：当前块发送期间 CPU 准备下一块，完成后等待卡回到 transfer 状态再发下一块。
-- **SDIO DMA 当前不可用**：`HAL_SD_ReadBlocks_DMA` / `WriteBlocks_DMA` 能启动并搬完 124/128 个 word，但每块收尾剩 4 个 word（NDTR=4）后超时；1-bit/8MHz、4-bit/8MHz、4-bit/24MHz 均复现，轮询与 IT 模式正常。已排查/修正：`MX_DMA_Init()` 需在 `MX_SDIO_SD_Init()` 之前、`HAL_SD_MspInit` 先开 DMA2 时钟、SDIO DMA 中断优先级高于 SDIO、DMA FIFO/对齐等。DMA 通道仍保留，修好后可把 `StartRead/StartWrite` 切回并复用日志模块。详见 [Docs/Logging.md](../Docs/Logging.md)。
-- 1 GB microSD（FAT，960 MB 可用）已上板验证：`sdmount` 成功、`sdtest` PASS。
+- **DMA 收尾 4 word 的根因与修复**：按 RM0090 31.3.2，SDIO DMA 必须设 **`PFCTRL=1`（SDIO 作流控制器）+ 4-beat 突发**。HAL 的 `HAL_SD_*_DMA` 默认用 DMA 流控（PFCTRL=0），在本板上每块收尾会剩 4 个 word：读时 SDIO FIFO 残留 16B（NDTR=4、`RXDAVL=1`），写时卡等最后 16B（NDTR=4、DCOUNT=16）后超时。现在 `Core/Src/sdio.c` 的 RX/TX DMA 初始化为 `Mode=DMA_PFCTRL`、`FIFOMode=ENABLE`、`FIFOThreshold=FULL`、`MemBurst/PeriphBurst=INCR4`，读写完整收尾；`Board_Sd` 改用 `HAL_SD_*_DMA`，日志/`sdtest` 全部走 DMA。另保留 `MX_DMA_Init()` 在 `MX_SDIO_SD_Init()` 前、`HAL_SD_MspInit` 先开 DMA2 时钟、DMA 中断优先级高于 SDIO 的修正。详见 [Docs/Logging.md](../Docs/Logging.md)。
+- 1 GB microSD（FAT，960 MB 可用）已上板验证：`sdmount` 成功、`sdtest` PASS（38B 读写校验）、`log write`/`log dump`/`log bench` 通过。
 - 上电没插卡不会卡死；启动时挂载失败后，在 Shell 输入 `sdmount` 重挂载。
 - 上电没插卡不会卡死；启动时挂载失败后，在 Shell 输入 `sdmount` 重挂载。
 - 工程内 `OpenLib/FatFs` 保持上游源码未改；配置和 diskio 都在工程 BSP 内。
@@ -212,7 +212,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-25 日志子系统加入后）：
-text 89236、data 41092、bss 45680，CCM 中另有 40KB FreeRTOS heap（空闲约 19.3KB）。
+text 89692、data 41092、bss 45680，CCM 中另有 40KB FreeRTOS heap（空闲约 19.3KB）。
 `text` 已包含日志命令与 `sdblk` 诊断；LVGL 未链接。LetterShell 上游的
 strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
 
@@ -256,7 +256,8 @@ exit
    - `HAL_SD_Init` / `HAL_SD_ConfigWideBusOperation` 失败时改为 `return`，不要 `Error_Handler()`；
      没插卡时不能死机。PA15 卡检测在 `USER CODE BEGIN SDIO_Init 0` 中，CubeMX 会保留。
    - 当前 `ClockDiv=0`（24MHz）、4-bit；`HAL_SD_MspInit` 的 USER CODE 里先 `__HAL_RCC_DMA2_CLK_ENABLE()`；
-     否则 DMA 流寄存器写入可能被忽略。`HAL_SD_ReadBlocks_DMA` 在本板仍收尾挂起，当前 `Board_Sd` 用 IT 模式。
+     否则 DMA 流寄存器写入可能被忽略。RX/TX DMA 必须保留 `Mode=DMA_PFCTRL`、FIFO ENABLE/FULL、
+     `MemBurst/PeriphBurst=INCR4`；改回 `DMA_NORMAL` 会重现收尾 4 word 缺失（详见 SD 节）。
 3. `Core/Src/main.c`
    - USER CODE 2 中保留 `App_Init(); vTaskStartScheduler();`；SysInit 中保留 `Board_EarlyInit();`。
    - 生成后 `MX_DMA_Init()` 通常排在 `MX_SDIO_SD_Init()` 之后；本工程手工把它移到 `MX_GPIO_Init()` 之后、

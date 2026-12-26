@@ -50,7 +50,7 @@ void MX_SDIO_SD_Init(void)
   hsd.Init.ClockPowerSave = SDIO_CLOCK_POWER_SAVE_DISABLE;
   hsd.Init.BusWide = SDIO_BUS_WIDE_1B;
   hsd.Init.HardwareFlowControl = SDIO_HARDWARE_FLOW_CONTROL_DISABLE;
-  hsd.Init.ClockDiv = 0;   // 24MHz; IT mode works; DMA path is being kept as fallback
+  hsd.Init.ClockDiv = 0;   // 24MHz
   if (HAL_SD_Init(&hsd) != HAL_OK)
   {
     // Do not block the whole system; FatFs can retry initialization later.
@@ -114,12 +114,15 @@ void HAL_SD_MspInit(SD_HandleTypeDef* sdHandle)
     hdma_sdio_rx.Init.MemInc = DMA_MINC_ENABLE;
     hdma_sdio_rx.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
     hdma_sdio_rx.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
-    hdma_sdio_rx.Init.Mode = DMA_NORMAL;
+    // RM0090 31.3.2: SDIO DMA requires the peripheral as flow controller
+    // (PFCTRL=1) and 4-beat bursts. With PFCTRL=0 the SDIO FIFO request
+    // stops 4 words short; read NDTR=4 / write times out with DCOUNT=16.
+    hdma_sdio_rx.Init.Mode = DMA_PFCTRL;
     hdma_sdio_rx.Init.Priority = DMA_PRIORITY_VERY_HIGH;
     hdma_sdio_rx.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_sdio_rx.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
-    hdma_sdio_rx.Init.MemBurst = DMA_MBURST_SINGLE;
-    hdma_sdio_rx.Init.PeriphBurst = DMA_PBURST_SINGLE;
+    hdma_sdio_rx.Init.MemBurst = DMA_MBURST_INC4;
+    hdma_sdio_rx.Init.PeriphBurst = DMA_PBURST_INC4;
     if (HAL_DMA_Init(&hdma_sdio_rx) != HAL_OK)
     {
       Error_Handler();
@@ -135,12 +138,13 @@ void HAL_SD_MspInit(SD_HandleTypeDef* sdHandle)
     hdma_sdio_tx.Init.MemInc = DMA_MINC_ENABLE;
     hdma_sdio_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
     hdma_sdio_tx.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
-    hdma_sdio_tx.Init.Mode = DMA_NORMAL;
+    // Same PFCTRL + 4-beat burst setup for SDIO TX.
+    hdma_sdio_tx.Init.Mode = DMA_PFCTRL;
     hdma_sdio_tx.Init.Priority = DMA_PRIORITY_VERY_HIGH;
     hdma_sdio_tx.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_sdio_tx.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
-    hdma_sdio_tx.Init.MemBurst = DMA_MBURST_SINGLE;
-    hdma_sdio_tx.Init.PeriphBurst = DMA_PBURST_SINGLE;
+    hdma_sdio_tx.Init.MemBurst = DMA_MBURST_INC4;
+    hdma_sdio_tx.Init.PeriphBurst = DMA_PBURST_INC4;
     if (HAL_DMA_Init(&hdma_sdio_tx) != HAL_OK)
     {
       Error_Handler();

@@ -18,7 +18,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 主控 | STM32F407VET6，168 MHz，512 KB Flash，192 KB RAM（128 KB SRAM + 64 KB CCM） |
 | RTOS | FreeRTOS V11.1.0，heap_4，40 KB heap 放在 CCMRAM |
 | 显示 | HS096T01H13 0.96" 80×160 ST7735S（当前软件旋转 90° 为 160×80 横屏）；屏幕一半损坏（右半屏硬件拉扯、左半屏正常），LVGL 已停用并移出链接；`肥鱼图2.png` 映射到左侧 80×80 (0,0)..(80,80)，其余涂黑；Y 偏移 23（26-3，上移 3 px） |
-| 存储 | SDIO 4-bit 24 MHz（当前中断/FIFO 模式；DMA2 Stream3/6 已配置但收尾挂起），512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测；已装 1 GB microSD |
+| 存储 | SDIO 4-bit 24 MHz **纯 DMA**（DMA2 Stream3/6，PFCTRL + 4-beat 突发），512 B 乒乓缓冲，FatFs R0.16，PA15 卡检测；已装 1 GB microSD |
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs，4 MB 分段 `LOGxxxx.BIN`；`log write` 手动日志、`log dump` 回读；详见 [Docs/Logging.md](Docs/Logging.md) |
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
@@ -103,9 +103,10 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **内存分区**：FreeRTOS heap 放 CCMRAM；SD 乒乓缓冲、Console DMA 缓冲放主 SRAM
   （DMA 不能访问 CCM）；LVGL 已停用，不再占用 draw buffer。
 - **SD 乒乓是块级重叠**：STM32F4 的 SDIO HAL 单 DMA 流不支持硬件双缓冲，
-  这里用两块 512 B 缓冲做块级重叠。当前实际传输用 **SDIO 中断/FIFO 模式**：HAL DMA 在
-  本板/卡上每块收尾会剩 4 个 word（NDTR=4）超时，轮询与中断模式正常；DMA 通道已配好，
-  后续修好可直接切回，日志模块不耦合传输方式。
+  这里用两块 512 B 缓冲做块级重叠。传输是 **SDIO DMA**（4-bit 24 MHz）。关键配置：按
+  RM0090 31.3.2 设 `DMA_SxCR.PFCTRL=1`（SDIO 作流控制器）+ 4-beat 突发；若用 HAL 默认的
+  DMA 流控（PFCTRL=0），读写都会在最后 4 个 word 处停住（NDTR=4：读丢尾 16 B，写卡等 16 B）。
+  修正后读写完整，日志真正走 DMA；多块 DMA 未启用（`Board_Sd` 逐块 512 B 调用）。
 - **日志不阻塞传感器**：生产者只写 32 KB 环形缓冲（短互斥区，满则丢弃并计数），
   `log` 任务批量落盘；手动日志 `log write` 会立即 flush。无运行期 malloc。
 - **ISR 只搬运**：CAN 中断只把原始帧放进固定容量队列，协议解析在任务里做；
@@ -198,7 +199,8 @@ mingw32-make -C Test/led_blink
 `Board_Log_WriteText()` / `log write` 写人工文本。`log dump` 可从 SD 回读解析；`Board_Log_ReadFile()`
 提供 FatFs 读回接口。详见 [Docs/Logging.md](Docs/Logging.md)。
 
-> 当前 SD 传输是 4-bit 24 MHz 中断/FIFO 模式；SDIO DMA 在收尾 16 字节处挂起，暂未用于日志。
+> 当前 SD 传输是 4-bit 24 MHz **纯 DMA**（PFCTRL + 4-beat 突发）；日志的 32 KB 环形缓冲 +
+> 4 KB 批量写由 `Board_Log` 负责，DMA 由 `Board_Sd` 负责。
 
 ### CubeMX 重新生成
 
@@ -235,11 +237,11 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] Emm42 CAN 驱动库（1 Mbps，多包拆包、异步状态、ISR 队列）
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
 - [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest` / `log`）
-- [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；4-bit/24MHz 中断模式传输；详见 [Docs/Logging.md](Docs/Logging.md)
+- [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；**4-bit/24MHz 纯 DMA（PFCTRL + 4-beat）**；详见 [Docs/Logging.md](Docs/Logging.md)
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
 - [~] LCD 实机：屏幕一半损坏（右半屏硬件拉扯、左半屏正常）；已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80，其余黑；Y 偏移 23
-- [~] SD 插拔/热挂载与长时间读写：1 GB 卡挂载、读写、日志已验证；SDIO DMA 收尾问题待解（当前用中断模式）
+- [~] SD 插拔/热挂载与长时间读写：1 GB 卡挂载、DMA 读写、日志已验证；热插拔/长时间老化待做
 - [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
 - [ ] HWT101 串口绑定（USART2/USART3 待定）
 - [ ] 比赛场景动作编排与整机联调
@@ -251,7 +253,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - HWT101 目前只入库并参与编译，尚未绑定具体串口。
 - CAN2 未启动。
 - 日志时间戳为上电毫秒（无 RTC）；每 16 KB/flush 才 `f_sync`；1 GB 卡写满后需手动清理旧 `LOG*.BIN`。
-- SDIO DMA 暂未用于日志（每块收尾剩 4 word）；当前用 4-bit 24 MHz 中断/FIFO 模式。
+- SDIO DMA 依赖 `PFCTRL=1` + 4-beat 突发（见 `Core/Src/sdio.c`）；改回 DMA 流控会重现收尾 4 word 缺失。多块 DMA 未启用。
 - USART1 RX 逐字节中断 + 256 B StreamBuffer，快速粘贴长命令可能丢字符。
 
 ## 第三方组件
