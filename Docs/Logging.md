@@ -104,6 +104,8 @@ if (!Board_Log_WriteSensor(0x10U, &s, sizeof(s))) {
 | `log ls` | 列出根目录的 `LOGxxxx.BIN` 及大小 |
 | `log dump [file] [max]` | 回读并解析记录（默认当前文件，最多 32 条）；manual 显示文本，sensor 显示前 32 B 十六进制 |
 | `log bench [count]` | 生成 count 条 64 B 传感器记录（sensor_id=0x1234），用于吞吐/丢包验证 |
+| `lograte [hz] [seconds]` | 按指定频率持续写 64 B 传感器记录并 flush，结束时打印各任务 CPU% |
+| `cpu [ms]` | 采样 `ms` 窗口（默认 1000，最大 10000）内各任务 CPU 占用与总 CPU busy% |
 
 示例：
 
@@ -132,8 +134,59 @@ log dump: 1 record(s) shown
 - 传感器批量（DMA）：`log bench 300` → `accepted=300`、`dropped=0`，`LOG0003.BIN` 22820 B；
   `log bench 1000` → `accepted=927`、`dropped=5548 B`（约 73 条，4 kHz 突发下环满），
   `LOG0003.BIN` 93272 B。正常 50–500 Hz 传感器速率余量充足。
-- 当前构建（去掉临时 `sddma` 诊断后）：`text 89692 / data 41092 / bss 45680`；
-  FreeRTOS heap 空闲 19360 B（含 log 任务栈）。
+- 当前构建（含 `cpu`/`lograte` 与 FreeRTOS run-time stats）：`text 91736 / data 41092 /
+  bss 46568`；FreeRTOS heap 空闲 19248 B（含 log 任务栈）。
+
+## 6.1 CPU 占用与 100 Hz 控制余量
+
+### 测量方法
+
+- FreeRTOS **run-time stats** 开启（`configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`），
+  时基用 **DWT CYCCNT**（168 MHz，[BSP/Src/Board_Perf.c](../BSP/Src/Board_Perf.c)），
+  不用额外定时器；`cpu` / `lograte` 命令用 `uxTaskGetSystemState` 前后快照做差值。
+- `lograte 100 5`：shell 任务按 **100 Hz** 调 `Board_Log_WriteSensor`（64 B payload），
+  持续 5 s 后 flush；统计窗口 5 s，包含生产者和 `log` 任务以及 SDIO/DMA 中断时间。
+- 基线：`cpu 2000` 空载，`CPU busy = 0.1%`（IDLE 99.9%）。
+
+### 实测结果（2026-12-26，1 GB 卡，4-bit 24 MHz DMA）
+
+| 场景 | 记录数/5s | 数据量/5s | shell | log | IDLE | **CPU busy** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 空载（`cpu 2000`） | 0 | 0 | 0.0% | 0.0% | 99.9% | **0.1%** |
+| `lograte 100 5` | 500 | 38 KB | 0.1% | 0.2% | 99.5% | **0.5%** |
+| `lograte 500 5` | 2500 | 228 KB | 0.7% | 1.1% | 98.0% | **2.0%** |
+
+记录均为 64 B payload + 12 B 头 = 76 B；100 Hz 对应 7.6 KB/s，500 Hz 对应 38 KB/s。
+500 Hz 场景无丢包（`accepted=2500 dropped=0`）；`lograte` 的 CPU 统计包含 shell 生产者，
+真实传感器任务按同样 `Board_Log_WriteSensor` 调用时开销同量级。
+
+### 与串口反馈对比
+
+以 100 Hz、64 B/条为例：
+
+- **串口 115200 8N1**：11,520 B/s 上限。64 B 数据帧占用 64×10/115200 ≈ **5.6 ms/条**
+  （100 Hz 周期 10 ms），即 **约 56% 的串口带宽**；加上 12 B 记录头为 76 B → 6.6 ms/条、
+  **约 66% 带宽**。若用 ASCII 十六进制（每字节 2 字符）则 128 B/条 → 11.1 ms，**超过 10 ms 周期**。
+- **串口 DMA**（当前 `Board_Console_Write`）：CPU busy 本身不高，但发送任务每帧要等
+  TX DMA 完成（约 5.6–6.6 ms），**阻塞任务**且占掉大半串口；**串口阻塞/轮询发送**则直接
+  是约 56–66% 的 CPU 忙等。
+- **DMA 日志**：100 Hz 总 CPU 仅 **0.5%**（log 任务 0.2%），不占串口、不阻塞传感器/控制任务；
+  500 Hz 也仅 **2.0%**。
+
+结论：DMA 日志在 100 Hz 下 CPU 占用约 **0.5%**，比串口阻塞发送（约 56%）低两个数量级；
+即使和“串口 DMA”比，CPU busy 都低，但串口受带宽/阻塞限制，无法承载全量传感器数据。
+
+### 对 100 Hz LQR / EKF 的影响
+
+- 100 Hz 控制周期 10 ms；日志 0.5% CPU 平均约 50 µs/10 ms，剩余 99.5% 空闲。
+- `log` 任务优先级 **1**（最低）；`shell` 3、`canrx` 2、`log` 1；后续把 LQR/EKF 任务放在
+  优先级 **≥4**，日志无法抢占控制/EKF 任务。
+- SDIO/DMA 中断优先级 5/6，单次中断很短；FatFs/`f_sync` 在低优先级 `log` 任务里执行，
+  不占用控制任务栈、不持有控制所需锁。**控制任务中不要调用 `FlushWait`/`f_sync`**，
+  只调用 `Board_Log_WriteSensor`（短拷贝，满则丢弃）或把数据交给独立低优先级任务。
+- 建议：控制/EKF 用 `vTaskDelayUntil` 定 100 Hz；日志批量/`f_sync` 放在 `log` 任务；
+  若控制周期抖动敏感，可用 `cpu` 实测接入后各任务占用并调整优先级。当前测量说明
+  0.5% 的日志开销不会成为 100 Hz LQR/EKF 的瓶颈。
 
 ## 7. 已知限制 / 下一步
 
@@ -143,6 +196,6 @@ log dump: 1 record(s) shown
 - **时间戳**是上电毫秒，不是日历时间；采集数据时可用会话/文件序号区分。
 - **掉电**：每 16 KB / flush 才 `f_sync`，最后几 KB 可能丢；关键事件可主动 `log write`/flush。
 - **文件清理**：当前不自动删除旧 `LOG*.BIN`；1 GB 卡写满后需手动删除或加淘汰策略。
-- **CPU 占用**：尚未用 DWT 定量测；IT 模式 + 4 KB 批量，后续按阶段 1 要求补测。
+- **CPU 占用**：已用 DWT run-time stats 实测（见 6.1）；`cpu`/`lograte` 保留作后续调优工具。
 - **串口快速粘贴**：USART1 RX 为逐字节中断 + 256 B StreamBuffer，连续快速粘贴长命令可能丢字符；
   手动操作建议正常速度输入，或后续改 DMA/IDLE 接收。

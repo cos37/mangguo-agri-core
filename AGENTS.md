@@ -154,13 +154,22 @@ Emm42 步进驱动 + HWT101 解析库。
     `Board_Log_ReadFile()` 回读；Shell `log info/write/flush/ls/dump/bench`；
   - 上板验证（**纯 DMA**）：`sdtest PASS (written=38 read=38)`；`log write dma test` →
     `LOG0003.BIN` 20B、`log dump` 正确；`log bench 300` 接受 300 / 丢弃 0；
-    `log bench 1000` 接受 927 / 丢弃 5548B（4kHz 突发下环满）、`LOG0003.BIN` 93272B；
-    `heap` 空闲 19360B；编译 `text 89692 / data 41092 / bss 45680`。
+    `log bench 1000` 接受 927 / 丢弃 5548B（4kHz 突发下环满）、`LOG0003.BIN` 93272B。
+- [x] 2026-12-26 **日志 CPU 占用实测 + 100Hz 控制余量**：开启 FreeRTOS run-time stats
+  （`configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`，DWT CYCCNT 168MHz 时基，
+  新增 `BSP/Src/Board_Perf.c`）并加 `cpu [ms]`、`lograte [hz] [seconds]` 命令：
+  - 空载 `cpu 2000`：CPU busy 0.1%（IDLE 99.9%）；
+  - `lograte 100 5`（500 条 × 76B，38KB）：shell 0.1%、log 0.2%、IDLE 99.5% → **CPU busy 0.5%**；
+  - `lograte 500 5`（2500 条，228KB）：shell 0.7%、log 1.1%、IDLE 98.0% → **CPU busy 2.0%**；
+  - 同速率串口 115200 发 64B/条约占 56% 带宽/每帧阻塞 5.6ms（加 12B 头约 66%），无法承载全量；
+  - 结论：100Hz LQR/EKF 周期 10ms，日志 0.5% CPU 且 `log` 任务优先级 1（控制/EKF 应 ≥4），
+    不会成为瓶颈；控制任务中不要调用 `FlushWait`/`f_sync`，只调用非阻塞 `Board_Log_WriteSensor`。
+  - 编译：`text 91736 / data 41092 / bss 46568`；heap 空闲 19248B；无 warning。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
-- [~] 阶段 1：日志子系统（环形缓冲 + 批量落盘 + 手动/传感器 API）已完成；CPU 占用/串口对比
-  测量与 LVGL 数据显示待做（屏幕待换）。
+- [~] 阶段 1：日志子系统与 CPU 占用实测（100Hz 0.5%）已完成；LVGL 数据显示待换屏恢复；
+  接入真实传感器与 100Hz LQR/EKF 后需复测。
 - [ ] 阶段 2：未开始。
 - [ ] 阶段 3：未开始。
 
@@ -175,8 +184,11 @@ Emm42 步进驱动 + HWT101 解析库。
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 89692、data 41092、bss 45680**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 19360 字节（log 任务栈 2048 字后）。
+  **text 91736、data 41092、bss 46568**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 19248 字节（log 任务栈 2048 字 + run-time stats 后）。
+- **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
+  （DWT CYCCNT 168MHz，`BSP/Src/Board_Perf.c`）；Shell `cpu [ms]`、`lograte [hz] [seconds]`。
+  100Hz 64B 日志总 CPU busy 0.5%；500Hz 2.0%；空载 0.1%。
 - **SDIO 传输现状**：`Board_Sd` 使用 `HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`，4-bit 24MHz；
   DMA 配置 `PFCTRL=1` + FIFO ENABLE/FULL + `MemBurst/PeriphBurst=INCR4`（`Core/Src/sdio.c`）。
   `sdmount`/`sdtest`/日志写读全部通过；按 1 块调用，多块 DMA 未启用。
@@ -210,7 +222,8 @@ Emm42 步进驱动 + HWT101 解析库。
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
-| [BSP/Src/Board_ShellLog.c](BSP/Src/Board_ShellLog.c) | `log info/write/flush/ls/dump/bench`；`log write` 手动日志立即 flush，`log dump` 回读解析 |
+| [BSP/Src/Board_ShellLog.c](BSP/Src/Board_ShellLog.c) | `log info/write/flush/ls/dump/bench`、`lograte`、`cpu`；`log write` 手动日志立即 flush，`log dump` 回读解析 |
+| [BSP/Src/Board_Perf.c](BSP/Src/Board_Perf.c) / [Board_Perf.h](BSP/Inc/Board_Perf.h) | DWT CYCCNT 作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 计算任务 CPU% |
 | [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 收尾 4 word 根因与 PFCTRL 修复 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
 | [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左侧 `(0,0)..(80,80)`（右半屏硬件拉扯），其余黑；Y 偏移 23；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
@@ -282,8 +295,10 @@ Emm42 步进驱动 + HWT101 解析库。
   1GB 卡已上板验证。
 - 现状：DMA 读写与 FatFs/日志全部通过；`Board_Sd` 逐块 512B 调用 DMA；FatFs R0.16
   `FF_FS_REENTRANT=1`（FreeRTOS 互斥量）。日志任务不阻塞传感器生产者。
-- 下一步：接入真实传感器（HWT101/编码器/光流）数据；用 DWT 周期计数器或任务运行时间统计
-  验证日志 CPU 占用，和 USART DMA 传输方案做定量对比。
+- 已测 CPU：100Hz 64B 日志总 busy 0.5%、500Hz 2.0%（空载 0.1%）；方法/串口对比见
+  [Docs/Logging.md](Docs/Logging.md) 6.1。
+- 下一步：接入真实传感器（HWT101/编码器/光流）数据；接入后可在 100Hz LQR/EKF 任务存在时再跑
+  `cpu`/`lograte` 复核优先级与抖动。
 - LVGL：换屏后恢复数据 + logo 显示；刷屏不能阻塞日志任务。
 - 待确认：日志内容/格式/速率/保留策略、掉电安全要求、「比串口传输 CPU 占用低」的基线。
 
@@ -347,7 +362,8 @@ Emm42 步进驱动 + HWT101 解析库。
 4. HWT101：USART2 波特率保持 115200 是否匹配模块默认；U14-8 VCC 硬件未连；何时绑定解析任务。
 5. 「双 DMA」具体含义（SDIO 双流 / 乒乓缓冲 / 其他）；日志频率、内容、掉电要求。
    现状：日志已用「32KB 环形缓冲 + 4KB 批量 + 4MB 分段」，SDIO 传输是 **4-bit 24MHz 纯 DMA**
-   （PFCTRL + 4-beat）；日志 CPU 占用尚未用 DWT 定量测，串口对比基线待定。
+   （PFCTRL + 4-beat）；DWT run-time stats 实测 100Hz 总 CPU busy **0.5%**、500Hz **2.0%**；
+   串口 115200 同速率（64B/条）约 56% 带宽/每帧阻塞 5.6ms。
 6. logo 素材、数据展示的具体内容与刷新率；屏幕是否仍是 0.96" 80×160。
 7. 麦克纳姆轮/编码器/光流计型号与安装、控制周期与最高速度（HWT101 串口已确定 USART2）；
    `Model/KF`、`Model/Lqr` 空目录的用途。
@@ -371,8 +387,9 @@ Emm42 步进驱动 + HWT101 解析库。
    PFCTRL + 4-beat 修复。剩余待验证/排查：CAN1 实车、按键/LED、TIM1 四路波形；
    结果写入本文件。如遇生成/引脚问题，按
    [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) 排查。
-2. 阶段 1：日志工具函数已完成（`Board_Log` + `log` 命令，见 [Docs/Logging.md](Docs/Logging.md)）；
-   下一步接入真实传感器数据、加 CPU 占用/串口对比测量；LVGL 显示待换屏恢复。
+2. 阶段 1：日志工具函数 + CPU 占用实测已完成（`Board_Log` + `log`/`cpu`/`lograte`，见
+   [Docs/Logging.md](Docs/Logging.md)）；下一步接入真实传感器数据、在 LQR/EKF 任务存在时复核
+   100Hz 抖动；LVGL 显示待换屏恢复。
 3. 阶段 2：光流计（建议轮趣/LC307，UART 19200 50Hz）→ HWT101 USART2 → 编码器/光流/陀螺仪
    接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
@@ -504,3 +521,12 @@ Emm42 步进驱动 + HWT101 解析库。
   `log write dma test`/`log dump`、`log bench 300` 接受 300/丢弃 0、`log bench 1000` 接受 927/
   丢弃 5548B；`heap` 19360B；构建 `text 89692 / data 41092 / bss 45680`；无 CPU 补尾字。
   多块 DMA 未启用（`Board_Sd` 逐块 512B 调用）。
+- **2026-12-26（日志 CPU 占用实测 + 100Hz 余量）**：开启 FreeRTOS run-time stats
+  （`configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`，DWT CYCCNT 168MHz 时基，
+  新增 `Board_Perf.c`），新增 `cpu [ms]`、`lograte [hz] [seconds]` 命令。实测：
+  空载 0.1%；`lograte 100 5`（500 条 × 76B）CPU busy **0.5%**（shell 0.1%、log 0.2%）；
+  `lograte 500 5`（2500 条）CPU busy **2.0%**（shell 0.7%、log 1.1%）；100Hz 无丢包。
+  串口 115200 同速率 64B/条约占 56% 带宽（加头 66%）/每帧阻塞 5.6ms；对比见
+  [Docs/Logging.md](Docs/Logging.md) 6.1。结论：100Hz LQR/EKF（10ms 周期）下日志 0.5% CPU、
+  优先级 1，不构成瓶颈；控制任务不要调用 `FlushWait`/`f_sync`。构建
+  `text 91736 / data 41092 / bss 46568`；heap 空闲 19248B；无 warning。

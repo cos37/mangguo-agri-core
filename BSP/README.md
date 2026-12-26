@@ -54,7 +54,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Sd.c`：卡检测、SDIO 初始化、DMA（PFCTRL + 4-beat）块级乒乓读写、FatFs `disk_*` 接口。
 - `BSP/Src/Board_Storage.c`：FatFs 挂载/容量查询。
 - `BSP/Src/Board_Log.c` + `BSP/Inc/Board_Log.h`：日志子系统（32 KB 环形缓冲、4 KB 批量、4 MB 分段、手动/传感器 API、回读）。
-- `BSP/Src/Board_ShellLog.c`：`log info/write/flush/ls/dump/bench` 命令。
+- `BSP/Src/Board_ShellLog.c`：`log info/write/flush/ls/dump/bench`、`lograte`、`cpu` 命令。
+- `BSP/Src/Board_Perf.c` + `BSP/Inc/Board_Perf.h`：DWT CYCCNT（168 MHz）作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 用它算各任务 CPU%。
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
 - `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 解析器）。
@@ -67,6 +68,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 ## FreeRTOS / 时基
 
 - `configTICK_RATE_HZ=1000`，heap_4 的 40KB `ucHeap` 位于 `.ccmram`（定义在 `BSP/Src/FreeRTOS_Heap.c`），主 SRAM 留给 SD/Console 等 DMA 缓冲（LVGL 已停用，不再占 draw buffer）。
+- `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`，run-time 时基用 DWT CYCCNT（`BSP/Src/Board_Perf.c`）；只用于 `cpu`/`lograte` 诊断，不影响调度。
 - FreeRTOS 拥有 `SVC_Handler/PendSV_Handler/SysTick_Handler`；`Core/Src/stm32f4xx_it.c` 中这三个弱桩已删除。
 - HAL 时基使用 TIM6（CubeMX 的 `VP_SYS_VS_tim6`），优先级 4（高于所有会调用 HAL 超时循环的 DMA/SDIO/SPI ISR，避免 ISR 中 HAL_GetTick 不前进）。
 - HAL 时基中断只执行 `HAL_IncTick()`，不调用任何 FreeRTOS API，因此优先级 4 高于 `configMAX_SYSCALL_INTERRUPT_PRIORITY=5` 是安全的。
@@ -127,7 +129,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - 默认 115200 8N1，`Shell` 使用 512B 输入缓冲。
 - RX 每字节中断放入 StreamBuffer；TX 通过 USART1 DMA 发送，并用静态 SRAM 缓冲分块，避免 CCMRAM 任务栈被 DMA 访问。
 - 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`sdblk`（阻塞读扇区 0/1 诊断）、`ls [path]`、`cd <path>`、`heap`，
-  `log info/write/flush/ls/dump/bench`，以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
+  `log info/write/flush/ls/dump/bench`、`lograte [hz] [seconds]`、`cpu [ms]`，以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
 - `sdtest` 会在 SD 根目录写 `0:/sdtest.txt` 并校验读回，是硬件验证命令。
 - 本工程所有 `argc/argv` 风格命令必须用 `SHELL_TYPE_CMD_MAIN`；`SHELL_TYPE_CMD_FUNC`
   是给「按类型解析参数」的 C 函数用的。之前 `ls/cd` 用了 FUNC，带参数时会把字符串
@@ -212,7 +214,8 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-25 日志子系统加入后）：
-text 89692、data 41092、bss 45680，CCM 中另有 40KB FreeRTOS heap（空闲约 19.3KB）。
+text 91736、data 41092、bss 46568，CCM 中另有 40KB FreeRTOS heap（空闲 19248 B）。
+（含 `cpu`/`lograte` 与 FreeRTOS run-time stats；日志 CPU 占用实测见 [Docs/Logging.md](../Docs/Logging.md) 6.1。）
 `text` 已包含日志命令与 `sdblk` 诊断；LVGL 未链接。LetterShell 上游的
 strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
 

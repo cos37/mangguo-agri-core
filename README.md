@@ -202,6 +202,12 @@ mingw32-make -C Test/led_blink
 > 当前 SD 传输是 4-bit 24 MHz **纯 DMA**（PFCTRL + 4-beat 突发）；日志的 32 KB 环形缓冲 +
 > 4 KB 批量写由 `Board_Log` 负责，DMA 由 `Board_Sd` 负责。
 
+**CPU 占用实测**（DWT run-time stats，`cpu`/`lograte` 命令）：空载 0.1%；**100 Hz 传感器日志
+（64 B/条，5 秒）总 CPU busy 0.5%**（log 任务 0.2%、shell 生产者 0.1%）；500 Hz 为 2.0%。
+同速率串口 115200 发 64 B/条约占 56% 带宽、每帧阻塞 5.6 ms，无法承载全量数据；DMA 日志
+不占串口、不阻塞。100 Hz LQR/EKF 周期 10 ms，日志任务优先级 1，不会成为瓶颈（详见
+[Docs/Logging.md](Docs/Logging.md) 6.1）。
+
 ### CubeMX 重新生成
 
 打开 `Mangguo.ioc` 生成代码后，务必按
@@ -225,6 +231,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `lcdtest fill <color>` / `bars` / `checker` / `orient` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、方向角标、面板重初始化、SPI 分频 |
 | `log` / `log info` / `log write <text>` / `log flush` / `log ls` / `log dump [file] [max]` | FatFs 日志：状态、手动写日志、强制落盘、列文件、回读解析 |
 | `log bench [count]` | 批量写传感器记录（每条约 64 B），验证吞吐/丢包 |
+| `lograte [hz] [seconds]` | 按指定频率持续写 64 B 传感器记录并打印各任务 CPU% |
+| `cpu [ms]` | 采样窗口内各任务 CPU 占用与总 CPU busy%（DWT 运行统计） |
 
 完整命令表见 [BSP/README.md](BSP/README.md#shell-测试指令board_shelltestc)。
 
@@ -238,6 +246,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
 - [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest` / `log`）
 - [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；**4-bit/24MHz 纯 DMA（PFCTRL + 4-beat）**；详见 [Docs/Logging.md](Docs/Logging.md)
+- [x] **日志 CPU 占用实测**（2026-12-26）：100 Hz 64 B/条总 CPU busy **0.5%**（log 0.2%），500 Hz **2.0%**；空载 0.1%；`cpu`/`lograte` 可复测
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
 - [x] 干净构建，无 warning
 - [~] LCD 实机：屏幕一半损坏（右半屏硬件拉扯、左半屏正常）；已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80，其余黑；Y 偏移 23

@@ -1,6 +1,7 @@
 // LetterShell commands for the FatFs logger: status, manual logs, flush,
 // file listing and record readback (log dump).
 #include "Board_Log.h"
+#include "Board_Perf.h"
 #include "Board_Shell.h"
 #include "Board_Storage.h"
 #include "shell.h"
@@ -12,6 +13,17 @@
 #include <string.h>
 
 #define LOG_DUMP_PAYLOAD_MAX   64U
+#define PERF_MAX_TASKS         12U
+
+typedef struct
+{
+    UBaseType_t count;
+    uint32_t total;
+    TaskStatus_t tasks[PERF_MAX_TASKS];
+} PerfSnap_t;
+
+static PerfSnap_t s_perf_a;
+static PerfSnap_t s_perf_b;
 
 static const char *Log_TypeName(uint8_t type)
 {
@@ -324,6 +336,159 @@ static int Shell_CmdLogBench(int argc, char *argv[])
     return 0;
 }
 
+static void Perf_Snapshot(PerfSnap_t *snap)
+{
+    configRUN_TIME_COUNTER_TYPE total = 0U;
+
+    snap->count = uxTaskGetSystemState(snap->tasks, PERF_MAX_TASKS, &total);
+    snap->total = (uint32_t)total;
+}
+
+static void Perf_PrintDelta(const PerfSnap_t *a, const PerfSnap_t *b)
+{
+    uint32_t total;
+    uint32_t idle_delta = 0U;
+    UBaseType_t i;
+    UBaseType_t j;
+
+    total = b->total - a->total;
+    if (total == 0U)
+    {
+        shellPrint(Board_Shell_Get(), "cpu: no time elapsed\r\n");
+        return;
+    }
+    shellPrint(Board_Shell_Get(), "task       cpu%%\r\n");
+    for (i = 0U; i < b->count; i++)
+    {
+        uint32_t delta = 0U;
+        uint32_t tenths;
+        uint8_t found = 0U;
+
+        for (j = 0U; j < a->count; j++)
+        {
+            if (a->tasks[j].xTaskNumber == b->tasks[i].xTaskNumber)
+            {
+                delta = (uint32_t)(b->tasks[i].ulRunTimeCounter -
+                                   a->tasks[j].ulRunTimeCounter);
+                found = 1U;
+                break;
+            }
+        }
+        if (!found)
+        {
+            continue;
+        }
+        tenths = (uint32_t)(((uint64_t)delta * 1000U) / (uint64_t)total);
+        shellPrint(Board_Shell_Get(), "%-10s %lu.%lu%%\r\n",
+                   b->tasks[i].pcTaskName,
+                   (unsigned long)(tenths / 10U), (unsigned long)(tenths % 10U));
+        if (strcmp(b->tasks[i].pcTaskName, "IDLE") == 0)
+        {
+            idle_delta = delta;
+        }
+    }
+    {
+        uint32_t busy_tenths = 1000U -
+            (uint32_t)(((uint64_t)idle_delta * 1000U) / (uint64_t)total);
+        shellPrint(Board_Shell_Get(), "CPU busy: %lu.%lu%%\r\n",
+                   (unsigned long)(busy_tenths / 10U),
+                   (unsigned long)(busy_tenths % 10U));
+    }
+}
+
+static int Shell_CmdCpu(int argc, char *argv[])
+{
+    uint32_t window_ms = 1000U;
+
+    if (argc > 1)
+    {
+        window_ms = (uint32_t)strtoul(argv[1], NULL, 0);
+        if (window_ms < 100U)
+        {
+            window_ms = 100U;
+        }
+        if (window_ms > 10000U)
+        {
+            window_ms = 10000U;
+        }
+    }
+    Perf_Snapshot(&s_perf_a);
+    vTaskDelay(pdMS_TO_TICKS(window_ms));
+    Perf_Snapshot(&s_perf_b);
+    shellPrint(Board_Shell_Get(), "cpu window=%lums\r\n", (unsigned long)window_ms);
+    Perf_PrintDelta(&s_perf_a, &s_perf_b);
+    return 0;
+}
+
+static int Shell_CmdLogRate(int argc, char *argv[])
+{
+    uint8_t payload[64];
+    uint32_t hz = 100U;
+    uint32_t seconds = 5U;
+    uint32_t count;
+    uint32_t accepted = 0U;
+    uint32_t i;
+    TickType_t period;
+    TickType_t last;
+    uint8_t flushed;
+    Board_Log_Status_t st;
+
+    if (argc > 1)
+    {
+        hz = (uint32_t)strtoul(argv[1], NULL, 0);
+        if ((hz == 0U) || (hz > 500U))
+        {
+            hz = 100U;
+        }
+    }
+    if (argc > 2)
+    {
+        seconds = (uint32_t)strtoul(argv[2], NULL, 0);
+        if ((seconds == 0U) || (seconds > 30U))
+        {
+            seconds = 5U;
+        }
+    }
+    for (i = 0U; i < sizeof(payload); i++)
+    {
+        payload[i] = (uint8_t)(i * 3U + 1U);
+    }
+    count = hz * seconds;
+    period = pdMS_TO_TICKS(1000U / hz);
+    if (period == 0U)
+    {
+        period = 1U;
+    }
+
+    Perf_Snapshot(&s_perf_a);
+    last = xTaskGetTickCount();
+    for (i = 0U; i < count; i++)
+    {
+        payload[0] = (uint8_t)(i & 0xFFU);
+        payload[1] = (uint8_t)((i >> 8) & 0xFFU);
+        payload[2] = (uint8_t)((i >> 16) & 0xFFU);
+        payload[3] = (uint8_t)((i >> 24) & 0xFFU);
+        if (Board_Log_WriteSensor(0x1234U, payload, (uint16_t)sizeof(payload)))
+        {
+            accepted++;
+        }
+        vTaskDelayUntil(&last, period);
+    }
+    flushed = Board_Log_FlushWait(5000U);
+    Perf_Snapshot(&s_perf_b);
+    Board_Log_GetStatus(&st);
+    shellPrint(Board_Shell_Get(),
+               "lograte: hz=%lu seconds=%lu accepted=%lu dropped=%lu flushed=%s\r\n",
+               (unsigned long)hz, (unsigned long)seconds,
+               (unsigned long)accepted, (unsigned long)st.dropped_bytes,
+               flushed ? "yes" : "no");
+    shellPrint(Board_Shell_Get(), "cpu window=%lums\r\n",
+               (unsigned long)(seconds * 1000U));
+    Perf_PrintDelta(&s_perf_a, &s_perf_b);
+    Log_PrintStatus();
+    return 0;
+}
+
 static int Shell_CmdLogInfo(int argc, char *argv[])
 {
     (void)argc;
@@ -370,3 +535,9 @@ static int Shell_CmdLog(int argc, char *argv[])
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     log, Shell_CmdLog, FatFs logger: info/write/flush/ls/dump/bench);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    cpu, Shell_CmdCpu, per-task CPU load via DWT run-time stats: cpu [ms]);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    lograte, Shell_CmdLogRate, paced sensor logging + CPU report: lograte [hz] [seconds]);
