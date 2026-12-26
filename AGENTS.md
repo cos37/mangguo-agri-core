@@ -14,7 +14,7 @@
 **芒果农芯 Mangguo AgriCore**：STM32F407VET6 智慧农装控制主板固件，参加
 「第十二届国际大学生智能农业装备创新大赛」B 类「芒果疏果机器人竞技」。当前固件 v0.1.0，
 处于 bring-up 阶段，主控已集成 FreeRTOS + LVGL + SDIO/FatFs + LetterShell +
-Emm42 步进驱动 + HWT101 解析库。
+Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 
 - 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)
 - 硬件/软件结构、任务划分见上述 README；修改代码前务必读 [BSP/README.md](BSP/README.md) 的
@@ -165,6 +165,25 @@ Emm42 步进驱动 + HWT101 解析库。
   - 结论：100Hz LQR/EKF 周期 10ms，日志 0.5% CPU 且 `log` 任务优先级 1（控制/EKF 应 ≥4），
     不会成为瓶颈；控制任务中不要调用 `FlushWait`/`f_sync`，只调用非阻塞 `Board_Log_WriteSensor`。
   - 编译：`text 91736 / data 41092 / bss 46568`；heap 空闲 19248B；无 warning。
+- [x] 2026-12-26 **LC307 光流模块驱动 + USART3 接入**：按用户提供
+  `资料/光流计/WHEELTEC LC307光流模块附送资料`（手册 UP-FLOW-LC-307 V1.1、配置表
+  `U30_Flow_sensor_cfg-60hz.c`、STM32F4 官方例程）核对实际协议：
+  - UART **19200 8N1**、50 Hz、14 字节帧：`FE 0A`、`flow_x/y` int16 小端、
+    `timespan_us`、`ground_distance`（预留，实测 999）、`valid/quality`（0 或 0xF5）、
+    `version`、`[2..11]` XOR、帧尾 `0x55`；与旧 F570 资料（`bufcount`/`0xAA`）不同；
+  - `Drivers/LC307/{inc,src}`：纯 C 解析器 + 162 组寄存器配置命令构造（不依赖 HAL/RTOS）；
+    新增 `Drivers/LC307/README.md`，更新 `Docs/OpticalFlow_LC307.md` 为实料版本；
+  - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：绑定 **USART3（PD8/PD9，CN10）**，
+    19200；RX 中断只写 StreamBuffer；`flow` 任务（prio 2、1024 字栈）先监听 1.5s，
+    无帧则发 `0xAA→0xAB→0xBB×162→0xDD` 配置，失败 1s 重试；无数据 2s 重新初始化；
+    `USART3_IRQHandler` 定义在 `Board_Flow.c`；快照互斥量整块拷贝；
+  - `BSP/Src/Board_ShellFlow.c`：`flow status|test [ms]|init|decode <28 hex>`；
+  - 验证：离线合法帧 `flow decode FE0A0100FEFF204EE703F5017E55` → `frames=1`、
+    `x=1 y=-2 wx=0.005 wy=-0.010 rad/s q=245 valid=1 t=20000us dist=999 ver=1`；
+    错帧尾被拒（`fmt_err=1`）；构建 `text 95688 / data 41092 / bss 46696`，heap 空闲 14640B，
+    无 warning；上板 `flow status` 未接模块时 `ready=0`、`config_try` 递增（正常重试）；
+  - **待接线**：把模块接 CN10（+5V、GND、模块 TX→PD9/RX3、模块 RX→PD8/TX3），上电后
+    `flow status`/`flow test 1000`；若实际接 CN2(UART4)/CN9(USART6) 则需改绑定。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -184,8 +203,9 @@ Emm42 步进驱动 + HWT101 解析库。
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 91736、data 41092、bss 46568**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 19248 字节（log 任务栈 2048 字 + run-time stats 后）。
+  **text 95688、data 41092、bss 46696**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 空闲 14640 字节（含 log 任务 2048 字、flow 任务 1024 字 +
+  run-time stats 后）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
   （DWT CYCCNT 168MHz，`BSP/Src/Board_Perf.c`）；Shell `cpu [ms]`、`lograte [hz] [seconds]`。
   100Hz 64B 日志总 CPU busy 0.5%；500Hz 2.0%；空载 0.1%。
@@ -218,12 +238,15 @@ Emm42 步进驱动 + HWT101 解析库。
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1/调用 `Board_Flow_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
 | [BSP/Src/Board_ShellLog.c](BSP/Src/Board_ShellLog.c) | `log info/write/flush/ls/dump/bench`、`lograte`、`cpu`；`log write` 手动日志立即 flush，`log dump` 回读解析 |
 | [BSP/Src/Board_Perf.c](BSP/Src/Board_Perf.c) / [Board_Perf.h](BSP/Inc/Board_Perf.h) | DWT CYCCNT 作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 计算任务 CPU% |
+| [BSP/Src/Board_Flow.c](BSP/Src/Board_Flow.c) / [Board_Flow.h](BSP/Inc/Board_Flow.h) | LC307 光流绑定 USART3（PD8/PD9，CN10，19200）；RX ISR→StreamBuffer，`flow` 任务监听/配置/解析/快照；`USART3_IRQHandler` 在此 |
+| [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
+| [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS） |
 | [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 收尾 4 word 根因与 PFCTRL 修复 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
 | [BSP/Src/Board_Logo.c](BSP/Src/Board_Logo.c) / [Board_LogoImage.c](BSP/Src/Board_LogoImage.c) | 大肥鱼 logo：`肥鱼图2.png` 映射到 80×80，黑底，默认左侧 `(0,0)..(80,80)`（右半屏硬件拉扯），其余黑；Y 偏移 23；`logo [left|right|both]` 可切；数据由 [Tools/make_fatfish_logo.py](Tools/make_fatfish_logo.py) 生成，预览 [Docs/Board_Logo_preview.png](Docs/Board_Logo_preview.png) |
@@ -316,25 +339,24 @@ Emm42 步进驱动 + HWT101 解析库。
   输出限幅/抗积分饱和；与 EKF 状态估计闭环解耦。
 - 注意 `Model/` 下已有 `KF`、`Lqr` 空目录，可能用户希望把模型代码放那里。
 
-#### 6.1 光流计选型（2026-12-21 调研，待实机确认）
+#### 6.1 光流计（LC307，2026-12-26 实料落地）
 
-- 候选 ①：**PMW3901，SPI 直连**，需自写 SPI 驱动、高度换算、光路/补光/标定。
-- 候选 ②：**轮趣光流计**（从 Wheeltec F570 开源代码看是**优象 LC307**）：UART **19200 8N1**、
-  **50Hz**、**14 字节定长帧**（0xFE 帧头、XOR、flowX/flowY、distance、quality），
-  自带 MCU 处理，F570 仓库有完整驱动/初始化/解析可移植。
-- **推荐选第二个（轮趣/LC307）**：两者底层都是 PMW3901，光流性能同级；LC307 省去 SPI 驱动/
-  光路/补光调试，适合把时间花在 EKF+LQR 上。详见
-  [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md)。
-- 关键资源：<https://github.com/molqzone/wheeltec-f570-dev> 的
-  `WHEELTEC_BSP/bsp_LC307.c`、`WHEELTEC_APP/uart_callback.c`、`WHEELTEC_APP/balance_task.c`；
-  F570 把光流接在 USART3（19200），用 `HAL_UARTEx_ReceiveToIdle_DMA`。
-- 关键约束：PMW3901 最大约 7m/s@离地 1m，离地 10/20/30cm 约 0.7/1.4/2.1m/s；安装高度决定
-  高速可用性。地毯纹理弱时靠 `quality` + 新息门控 + 自适应 R，不能低质量帧硬积分。
-- LC307 帧里有 `distance`，但 F570 实际用独立 **STP-23L** 做高度（`g_readonly_distance`），
-  所以 `distance` 的单位/可用性需上机抓串口确认；否则高度仍用板载 TOF050C。
-- 待确认：第二款 SKU 是否 LC307 同协议、实际波特率（代码为 19200）、`distance` 单位/可靠性、
-  `quality` 范围、帧尾字节；第一款 PMW3901 是否带镜头/补光；光流安装高度/最高速度、
-  K230 占用哪一路串口（USART3/UART4/USART6 三选一给光流）。
+- 用户已购买并给出 `资料/光流计/WHEELTEC LC307光流模块附送资料`；不再只是选型。实际协议以
+  手册 UP-FLOW-LC-307 V1.1 + `U30_Flow_sensor_cfg-60hz.c` + `STM32F4_LC307_Demo.zip` 为准：
+  UART **19200 8N1**、**50 Hz**、14 字节帧，`[0]=0xFE`、`[1]=0x0A`、`[2..3]` flow_x int16、
+  `[4..5]` flow_y int16（小端）、`[6..7]` timespan_us、`[8..9]` ground_distance（预留 999）、
+  `[10]` valid/quality（0 或 0xF5）、`[11]` version、`[12]` XOR([2..11])、`[13]=0x55`。
+- 旧 F570 资料里的 `bufcount`/`0xAA` 帧尾不再使用；驱动按本资料严格校验。
+- 速率换算 `rad/s = raw / 200`、`m/s = rad/s × height(m)`；模块不测高度，`ground_distance`
+  不能当高度，需 TOF/其他高度源；X/Y 符号与投影方向装车后标定。
+- 驱动 [Drivers/LC307](../Drivers/LC307/README.md)（纯解析 + 配置命令）与
+  `Board_Flow`（USART3/CN10、19200、后台配置/重试/快照）已落地；`flow` 命令可离线/实机验证。
+- 官方例程策略：先监听 1.5 s，已有帧则跳过配置；否则 `0xAA → 0xAB → 0xBB×162 → 0xDD`；
+  配置后再等约 128 帧（约 2.6 s）才有有效光流。
+- 关键约束：PMW3901 类传感器最大约 7m/s@离地 1m；离地 10/20/30cm 约 0.7/1.4/2.1m/s；
+  地毯纹理弱时靠 quality/新息门控/自适应 R，不能低质量帧硬积分。
+- 待接线/待标定：CN10 实机确认；高度/比例、X/Y 符号、quality 阈值、地毯可用速度；
+  K230 与光流串口分配（LC307 占 USART3，K230 用 UART4/USART6 之一，待定）。
 
 ### 阶段 3
 
@@ -372,9 +394,12 @@ Emm42 步进驱动 + HWT101 解析库。
 9. 硬件风险待确认（详见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 第 5 节）：
    HWT101 U14-8 VCC 网表未连；核心板 VBAT 浮空；TJA1050 +5V 供电与 3.3V MCU 逻辑电平；
    I2C1/I2C2 无板载上拉；CAN 终端电阻取值；6P 排母 pin1 是 +5V 而 I2C/INT/SHUT 是 3.3V。
-10. 光流计：确认是否选第二个（轮趣/LC307）；第二个 SKU、实际波特率（F570 代码为 19200）、
-    `distance` 单位/可靠性；第一个 PMW3901 是否带镜头/补光；光流装车高度/最高速度；
-    K230 占用的串口（USART3/UART4/USART6 中一路给光流）。
+10. LC307 光流：已按 WHEELTEC 资料落地驱动/配置；待确认/执行：
+    - 模块是否已接到底板 **CN10（USART3）**（+5V、GND、TX/RX 交叉）；若接 CN2(UART4)/
+      CN9(USART6)，需要改 `Board_Flow` 的串口绑定；
+    - 实机 `flow status` 的 ready/帧率/quality、`flow test` 的 x/y 方向与比例；
+    - 离地高度来源（板载 TOF050C？）与 `ground_distance` 是否可作辅助校验；
+    - 光流安装高度/最高速度、地毯上的 quality/丢帧率；K230 占用的串口（UART4/USART6 待定）。
 11. 大肥鱼 logo（已基本确定）：方向测试白块在右下 → 横屏方向正确；右半屏硬件拉扯、左半屏正常，
     所以图2 放在左侧 `(0,0)..(80,80)`、其余黑，`BOARD_LOGO_SIDE=0`；`BOARD_LCD_Y_OFFSET=23`
     （26-3）。待确认：左图画面/位置是否满意；是否需要保留 `lcdtest` 诊断命令。
@@ -390,8 +415,8 @@ Emm42 步进驱动 + HWT101 解析库。
 2. 阶段 1：日志工具函数 + CPU 占用实测已完成（`Board_Log` + `log`/`cpu`/`lograte`，见
    [Docs/Logging.md](Docs/Logging.md)）；下一步接入真实传感器数据、在 LQR/EKF 任务存在时复核
    100Hz 抖动；LVGL 显示待换屏恢复。
-3. 阶段 2：光流计（建议轮趣/LC307，UART 19200 50Hz）→ HWT101 USART2 → 编码器/光流/陀螺仪
-   接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
+3. 阶段 2：LC307 光流（驱动/配置已入库，USART3/CN10）→ **接模块上板验证 `flow` 并标定** →
+   HWT101 USART2 绑定 → 编码器/光流/陀螺仪接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
 5. 每个阶段完成后更新本文件；重要决定写进「变更日志」。
 
@@ -530,3 +555,12 @@ Emm42 步进驱动 + HWT101 解析库。
   [Docs/Logging.md](Docs/Logging.md) 6.1。结论：100Hz LQR/EKF（10ms 周期）下日志 0.5% CPU、
   优先级 1，不构成瓶颈；控制任务不要调用 `FlushWait`/`f_sync`。构建
   `text 91736 / data 41092 / bss 46568`；heap 空闲 19248B；无 warning。
+- **2026-12-26（LC307 光流驱动 + USART3 接入）**：按 `资料/光流计/WHEELTEC LC307光流模块附送资料`
+  核对实际协议（19200、50 Hz、14 B 帧：`FE 0A`、int16 flow_x/y、timespan、预留 ground_distance=999、
+  valid/quality 0/0xF5、version、XOR[2..11]、尾 0x55；旧 F570 的 bufcount/0xAA 不再使用）。
+  新增 `Drivers/LC307`（解析 + 162 组配置命令）、`Board_Flow`（USART3 PD8/PD9 CN10，RX ISR→
+  StreamBuffer，flow 任务 prio 2/1024 字，监听 1.5s → 配置 → 重试；无数据 2s 重初始化）、
+  `Board_ShellFlow`（`flow status/test/init/decode`）；更新 README/BSP README/Drivers/AGENTS/
+  Docs OpticalFlow。验证：离线合法帧解析正确、错尾被拒；构建 `text 95688 / data 41092 / bss 46696`、
+  heap 14640B、无 warning；上板未接模块时 `ready=0`、`config_try` 递增。实机模块待接 CN10
+  后验证 `flow status`/`flow test` 并标定高度/符号。

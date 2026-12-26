@@ -4,8 +4,8 @@
 
 Mangguo AgriCore 是一块自研控制主板的完整固件工程：以 STM32F407VET6 为核心，
 FreeRTOS 调度，集成 0.96" ST7735S 彩屏（当前直接显示大肥鱼 logo，LVGL 任务已停用）、
-SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 CAN 总线和 HWT101
-单轴陀螺仪驱动库。
+SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 CAN 总线、HWT101
+单轴陀螺仪和 LC307 光流模块驱动库。
 
 > 当前版本：`v0.1.0`（第一版，bring-up 阶段）。
 > 编译与主机侧协议自测已通过；实机 LCD / SD / CAN / IMU 联调仍在进行，
@@ -23,6 +23,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 调试终端 | LetterShell，USART1 115200 8N1，RX 中断 + StreamBuffer，TX DMA |
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
 | 姿态 | HWT101 单轴陀螺仪字节流解析库（UART 尚未绑定） |
+| 光流 | LC307（优象/WHEELTEC）解析/配置库 + `Board_Flow`；USART3（CN10）19200 8N1，50 Hz 14 字节帧，自动监听/配置/重试；见 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md) |
 | 工程 | STM32CubeMX 6.5.0 + FW_F4 V1.27.1，GCC Makefile |
 
 ## 硬件连接
@@ -39,7 +40,8 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | SD 卡检测 | PA15 | 上拉输入，插入为低 |
 | 调试串口 | PA9 / PA10 | USART1，115200 8N1（CH340N USB-C / 核心板 H1） |
 | HWT101 | PA2 / PA3 | USART2，115200 8N1（驱动库已入库，任务未绑定） |
-| 扩展串口 | PD8/PD9、PA0/PA1、PC6/PC7 | USART3 / UART4 / USART6，对应底板 CN10 / CN2 / CN9 |
+| LC307 光流 | PD8 / PD9 | USART3，19200 8N1，底板 CN10（TX/RX 交叉、共地、5V） |
+| 扩展串口 | PD8/PD9、PA0/PA1、PC6/PC7 | USART3(LC307) / UART4 / USART6，对应底板 CN10 / CN2 / CN9；K230 待定 |
 | CAN1 | PD1 / PD0 | 1 Mbps（TX / RX），经底板 U10 → CN3，接 Emm42 |
 | CAN2 | PB13 / PB12 | 经底板 U11 → CN4（当前未启用） |
 | 舵机 | PE9 / PE11 / PE13 / PE14 | TIM1 CH1~CH4，底板 J1~J4 |
@@ -63,7 +65,8 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 │  ├─ CMSIS/              # ARM CMSIS
 │  ├─ STM32F4xx_HAL_Driver/
 │  ├─ Emm42/              # Emm42 V5.0 CAN 驱动库（含用法与迁移说明）
-│  └─ HWT101/             # HWT101 字节流解析库
+│  ├─ HWT101/             # HWT101 字节流解析库
+│  └─ LC307/              # LC307 光流解析/配置库
 ├─ Docs/                  # 硬件引脚表、CubeMX/BSP 同步说明
 │  ├─ HardwarePinout.md   # 核心板/底板网表引脚映射
 │  └─ CubeMX_Sync_2026-12-21.md  # 本次硬件适配的配置与手工补丁说明
@@ -85,6 +88,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | --- | --- | --- | --- |
 | `logo` | 2 | 1024 | 上电画一次大肥鱼 logo 后退出（LVGL 不再创建） |
 | `canrx` | 2 | 512 | 解析 Emm42 CAN 回传 |
+| `flow` | 2 | 1024 | LC307 USART3 监听/配置/解析/快照（`Board_Flow`） |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
 | `log` | 1 | 2048 | 低优先级日志任务：环形缓冲 → 4 KB 批量 FatFs 写入 / 分段 / sync |
 
@@ -110,7 +114,11 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **日志不阻塞传感器**：生产者只写 32 KB 环形缓冲（短互斥区，满则丢弃并计数），
   `log` 任务批量落盘；手动日志 `log write` 会立即 flush。无运行期 malloc。
 - **ISR 只搬运**：CAN 中断只把原始帧放进固定容量队列，协议解析在任务里做；
-  电机状态通过快照读取，避免跨任务读到半更新数据。
+  电机状态通过快照读取，避免跨任务读到半更新数据。LC307 的 USART3 RX 中断只向
+  StreamBuffer 写字节，帧解析/配置在低优先级 `flow` 任务里；快照用互斥量整块拷贝。
+- **LC307 上电配置**：模块上电后必须先按 `0xAA → 0xAB → 0xBB×162 → 0xDD` 配置；`Board_Flow`
+  先监听 1.5 s，模块已在输出则跳过配置，否则发配置并等第一帧；失败每秒重试。高度要由
+  TOF/其他传感器提供，LC307 的 `ground_distance` 只是预留字段。
 - **无运行期 malloc**：队列、订阅表、缓冲区全部静态分配。
 
 ## 快速开始
@@ -227,6 +235,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `motor enable/speed/pos/stop/home/...` | 电机动作测试 |
 | `can` | CAN1 状态与 TEC/REC/LEC/BOFF |
 | `imu test` / `imu decode <11 hex>` | HWT101 解析器自测 |
+| `flow status` / `flow test [ms]` / `flow init` | LC307 快照、实时帧、后台重新初始化 |
+| `flow decode <28 hex>` | 不接模块时离线解析一帧 LC307 |
 | `logo [left\|right\|both]` | 重画大肥鱼 logo，可指定左侧/右侧/两侧 |
 | `lcdtest fill <color>` / `bars` / `checker` / `orient` / `init` / `speed <div>` | 屏幕诊断：纯色、彩条、棋盘格、方向角标、面板重初始化、SPI 分频 |
 | `log` / `log info` / `log write <text>` / `log flush` / `log ls` / `log dump [file] [max]` | FatFs 日志：状态、手动写日志、强制落盘、列文件、回读解析 |
@@ -244,7 +254,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] FreeRTOS + SDIO/FatFs + LetterShell 集成；LVGL 已停用（屏幕半坏，临时显示大肥鱼 logo）
 - [x] Emm42 CAN 驱动库（1 Mbps，多包拆包、异步状态、ISR 队列）
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）
-- [x] Shell 测试命令（`motor` / `can` / `imu` / `logo` / `lcdtest` / `log`）
+- [x] LC307 光流解析/配置库 + `Board_Flow`：离线帧解析/错误帧拒绝/`flow` 命令/构建通过；实机待接线验证
+- [x] Shell 测试命令（`motor` / `can` / `imu` / `flow` / `logo` / `lcdtest` / `log`）
 - [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；**4-bit/24MHz 纯 DMA（PFCTRL + 4-beat）**；详见 [Docs/Logging.md](Docs/Logging.md)
 - [x] **日志 CPU 占用实测**（2026-12-26）：100 Hz 64 B/条总 CPU busy **0.5%**（log 0.2%），500 Hz **2.0%**；空载 0.1%；`cpu`/`lograte` 可复测
 - [x] 按新核心板/底板网表同步 CubeMX、LCD 与 CAN 引脚（2026-12-21）
@@ -253,6 +264,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [~] SD 插拔/热挂载与长时间读写：1 GB 卡挂载、DMA 读写、日志已验证；热插拔/长时间老化待做
 - [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
 - [ ] HWT101 串口绑定（USART2/USART3 待定）
+- [ ] LC307 实机接线验证（CN10/USART3，19200）；`flow status` 的 ready/帧率/quality 与 X/Y 标定
 - [ ] 比赛场景动作编排与整机联调
 
 已知限制：
@@ -260,6 +272,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - Emm42 库默认校验字节 `0x6B`，暂不支持 XOR / CRC-8。
 - Emm42 长响应（PID、驱动配置、系统状态）暂不做多帧重组。
 - HWT101 目前只入库并参与编译，尚未绑定具体串口。
+- LC307 已绑定 USART3/CN10 并自动配置；实机数据待接线验证；模块不测高度，`ground_distance` 为预留字段（999），需外部高度源；X/Y 符号/轴向装车后标定。
 - CAN2 未启动。
 - 日志时间戳为上电毫秒（无 RTC）；每 16 KB/flush 才 `f_sync`；1 GB 卡写满后需手动清理旧 `LOG*.BIN`。
 - SDIO DMA 依赖 `PFCTRL=1` + 4-beat 突发（见 `Core/Src/sdio.c`）；改回 DMA 流控会重现收尾 4 word 缺失。多块 DMA 未启用。

@@ -67,6 +67,7 @@ C_SOURCES += \
   $(wildcard BSP/Src/*.c) \
   $(wildcard Drivers/Emm42/src/*.c) \
   $(wildcard Drivers/HWT101/src/*.c) \
+  $(wildcard Drivers/LC307/src/*.c) \
   $(FREERTOS_SOURCES) \
   $(LVGL_SOURCES) \
   $(FATFS_DIR)/ff.c \
@@ -80,6 +81,7 @@ C_INCLUDES += \
   -IBSP/Inc \
   -IDrivers/Emm42/inc \
   -IDrivers/HWT101/inc \
+  -IDrivers/LC307/inc \
   -IOpenLib/FreeRTOS/include \
   -I$(LVGL_DIR) \
   -I$(FATFS_DIR) \
