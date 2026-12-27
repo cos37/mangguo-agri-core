@@ -272,12 +272,19 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     限幅 0.4/0.4/1.5。主机 100Hz 仿真：API 32/32、9 场景×5 种子、速度模式、K=0 对比
     全部 PASS（直行 0.6m 位置 0.89mm/yaw 0.04°；横移 0.35m 0.69mm；初始 yaw 28.65°
     可恢复；yaw 扰动恢复 0.32s）。详见 `Model/Lqr/README.md`。
-  - `Board_Control` 100Hz 任务（prio 5、768 字）+ `control status/stop/hold/move/vel`；
-    启动预检四轮 enable + 零速 sync ACK，控制循环 100Hz 不再等 ACK；合成轮速超 600rpm
-    时按比例缩放；`move` 到位/超时自动停，`vel` 超时停；EKF 无效/总线失败/LQR 失败 abort。
-  - 构建通过（无 warning）：`text 119376 / data 41096 / bss 47512`。**尚未烧录/实车闭环**：
-    用户正在断电检查 CAN 终端；`bench move` 四轮同步仍受 CAN 长帧丢包阻塞，控制启动预检
-    也会因此拒绝启动；待终端修复后先 `bench move` 再 `control move 100 0`。
+  - `Board_Control` 控制任务（prio 5、768 字；当前 50Hz）+ `control status/stop/hold/move/vel`；
+    启动预检四轮 enable + 零速 sync ACK；控制循环不等 ACK；合成轮速超 600rpm 时按比例缩放；
+    `move` 到位/超时自动停，`vel` 超时停。EKF 查询 15ms/100ms 重试、wheel_ok 允许 500ms
+    丢失窗口；控制发送失败下一拍重试（不立即 abort）。
+  - 构建通过（无 warning）：`text 119460 / data 41096 / bss 47512`；已烧录（`--speed 500`）。
+  - **60Ω 终端后实车测试**：`bench move fwd 60 800` PASS（四轮各移动约 27k counts、yaw -0.38°）；
+    ID2 action ACK 恒 `00/00` 但命令会执行 → 仅 ID2 重发 3 次后放行；触发改为广播 `FF66` +
+    addressed ID1，TEC 从 113 降到 0~53，四轮同步才得以通过。`control move 100 0 4000`：
+    50Hz 跑完 4s，目标 (44,-89)mm、实际 (61,-129)mm，误差约 42mm（超调未到位），TEC 53、
+    missed 90；100Hz TEC 89/missed 201、0.1m 只走 44mm，更差，暂回退 50Hz。
+  - 尝试过 CAN TX 队列状态机（32 帧队列 + canrx 1ms 排空 + prio 6）：bench 可 PASS，但 EKF
+    位置查询漏拍严重（TEC 63、missed 858），已回退直接发送；后续可做“仅控制帧走队列 +
+    邮箱空中断”，或按 20ms 重算 LQR K。**未解决：0.1m 闭环超调/未收敛、tau 未辨识、ID2 ACK。**
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -297,7 +304,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 119376、data 41096、bss 47512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 119460、data 41096、bss 47512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -361,7 +368,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
-| [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | 100 Hz `ctrl` 任务（prio 5、768 字）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检 |
+| [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m 闭环仍有超调 |
 | [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |

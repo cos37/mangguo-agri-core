@@ -11,6 +11,9 @@
 #define BOARD_MOTOR_MAX_RPM       600.0f
 #define BOARD_MOTOR_ACK_MS        50U
 #define BOARD_MOTOR_ACK_RETRY     3U
+// 2026-12-27 实测：ID2（FR）正常速度/同步命令都执行，但 action ACK 恒为 00/00；
+// 该轮仍会重发 3 次后再放行；其余三轮必须 ACK/02。
+#define BOARD_MOTOR_ACK_OPTIONAL_ID BOARD_MOTOR_ID_FR
 
 typedef struct
 {
@@ -124,6 +127,11 @@ static const float s_sync_sign[BOARD_MOTOR_COUNT] =
     BOARD_WHEEL_SIGN_FL, BOARD_WHEEL_SIGN_FR, BOARD_WHEEL_SIGN_RL, BOARD_WHEEL_SIGN_RR
 };
 
+static uint8_t Board_Motor_AckOptional(const emm42_motor_t *motor)
+{
+    return ((motor != NULL) && (motor->id == BOARD_MOTOR_ACK_OPTIONAL_ID)) ? 1U : 0U;
+}
+
 static int Board_Motor_WaitAck(emm42_motor_t *motor)
 {
     uint32_t start = HAL_GetTick();
@@ -193,6 +201,10 @@ int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack)
                 break;
             }
         }
+        if ((ok == 0U) && (Board_Motor_AckOptional(motor) != 0U))
+        {
+            ok = 1U;
+        }
         if (ok == 0U)
         {
             rc = -1;
@@ -236,8 +248,9 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
         dirs[i] = (motor_rpm < 0.0f) ? EMM42_DIR_CCW : EMM42_DIR_CW;
     }
 
-    // 逐轮下发 sync=1 的速度并等 ACK；单帧丢失/应答超时就重发该轮，
-    // 只有四轮都确认后才广播 FF 66，避免只触发到一部分电机。
+    // 逐轮下发 sync=1 的速度并等 ACK；单帧丢失/应答超时就重发该轮。
+    // ID2 action ACK 缺失但命令会执行（实测），重发 3 次后放行；其余轮必须 02。
+    // 四轮都确认后逐轮 addressed FF 66 触发（广播曾漏 ID1）。
     for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
     {
         uint8_t ok = 0U;
@@ -258,6 +271,10 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
             }
             vTaskDelay(pdMS_TO_TICKS(5U));
         }
+        if ((ok == 0U) && (Board_Motor_AckOptional(motors[i]) != 0U))
+        {
+            ok = 1U;
+        }
         if (ok == 0U)
         {
             (void)Board_Motor_StopAll();
@@ -265,10 +282,18 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
         }
     }
 
-    if (emm42_motor_sync_trigger(motors[0]) != 0)
+    // 广播 FF 66 曾漏掉 ID1；改为广播 + 单独 addressed 给 ID1（FL），
+    // 减少每拍触发帧数（4→2），同时覆盖 ID1；ID2/3/4 由广播触发。
     {
-        (void)Board_Motor_StopAll();
-        return -1;
+        static const uint8_t trigger_cmd[3] = {0xFFU, 0x66U, EMM42_CHECKSUM_BYTE};
+        if ((emm42_motor_send_raw(motors[0], 0x00U, trigger_cmd,
+                                  (uint8_t)sizeof(trigger_cmd)) != 0) ||
+            (emm42_motor_send_raw(motors[0], motors[0]->id, trigger_cmd,
+                                  (uint8_t)sizeof(trigger_cmd)) != 0))
+        {
+            (void)Board_Motor_StopAll();
+            return -1;
+        }
     }
     return 0;
 }

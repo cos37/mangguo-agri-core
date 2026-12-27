@@ -16,13 +16,17 @@
 // 控制任务只做 LQR/逆运动学/同步帧，栈不宜占满 40KB FreeRTOS heap（实测空闲约 7.8KB）。
 #define BOARD_CONTROL_TASK_STACK   768U
 #define BOARD_CONTROL_TASK_PRIO    5U
-#define BOARD_CONTROL_PERIOD_MS    10U
+// 实测：100Hz（6 帧/10ms + EKF）TEC 89、EKF missed 201、0.1m 只走 44mm；
+// 50Hz（20ms）TEC 53、missed 90、0.1m 走到 143mm（有超调，未到位）。
+// 先以 50Hz 作为可工作的闭环基线；LQR 默认 K 仍按 dt=0.01s，后续按 20ms 重算。
+#define BOARD_CONTROL_PERIOD_MS    20U
 #define BOARD_CONTROL_ACC          10U
 #define BOARD_CONTROL_PI           3.14159265358979323846f
 #define BOARD_CONTROL_ARRIVE_M     0.008f  // 8 mm 到位判定
 #define BOARD_CONTROL_ARRIVE_MPS   0.03f
 #define BOARD_CONTROL_ARRIVE_DEG   2.0f
 #define BOARD_CONTROL_SETTLE_MS    300U
+#define BOARD_CONTROL_WHEEL_LOST_ABORT_MS 500U
 #define BOARD_CONTROL_MAX_MOVE_M   3.0f
 #define BOARD_CONTROL_MAX_VEL_MPS  0.4f
 // 单轮电机上限 600rpm（Board_Motor 硬限制）；合成运动时四轮可能超限，
@@ -51,6 +55,7 @@ static Board_Control_Status_t s_status;
 static uint8_t s_ready;
 static uint8_t s_settle_active;
 static uint32_t s_settle_start;
+static uint32_t s_wheel_lost_since;
 
 static void Board_Control_Task(void *arg);
 
@@ -87,6 +92,7 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     s_status.reason = (uint8_t)reason;
     Board_Control_Unlock();
     s_settle_active = 0U;
+    s_wheel_lost_since = 0U;
 }
 
 // 启动预检：EKF 必须在跑，且四轮 enable + 零速同步命令都能收到 02 ACK。
@@ -162,6 +168,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_status.elapsed_ms = 0U;
     Board_Control_Unlock();
     s_settle_active = 0U;
+    s_wheel_lost_since = 0U;
     return BOARD_CONTROL_OK;
 }
 
@@ -272,6 +279,7 @@ void Board_Control_Stop(void)
     s_status.reason = (uint8_t)BOARD_CONTROL_REASON_USER;
     Board_Control_Unlock();
     s_settle_active = 0U;
+    s_wheel_lost_since = 0U;
 
     (void)Board_Motor_StopAll();
     (void)Board_Motor_EnableAll(0U, 0U);
@@ -334,10 +342,29 @@ static void Board_Control_Task(void *arg)
         }
 
         if ((Board_Localization_GetSnapshot(&loc) == 0U) ||
-            (loc.enabled == 0U) || (loc.valid == 0U) || (loc.wheel_ok == 0U))
+            (loc.enabled == 0U) || (loc.valid == 0U))
         {
             Board_Control_Abort(BOARD_CONTROL_REASON_EKF);
             continue;
+        }
+        // EKF 位置查询偶发 miss 时 wheel_ok 会短暂为 0（实测 100Hz 下约 10~20%），
+        // 不能因单拍就 abort；允许 500ms 的轮速丢失窗口，期间靠陀螺预测。
+        if (loc.wheel_ok == 0U)
+        {
+            if (s_wheel_lost_since == 0U)
+            {
+                s_wheel_lost_since = HAL_GetTick();
+            }
+            else if ((HAL_GetTick() - s_wheel_lost_since) >=
+                     BOARD_CONTROL_WHEEL_LOST_ABORT_MS)
+            {
+                Board_Control_Abort(BOARD_CONTROL_REASON_EKF);
+                continue;
+            }
+        }
+        else
+        {
+            s_wheel_lost_since = 0U;
         }
 
         pose.x = loc.x;
@@ -388,10 +415,11 @@ static void Board_Control_Task(void *arg)
             wheel_rpm[i] = wheel_mps[i] * 60.0f /
                            (2.0f * BOARD_CONTROL_PI * BOARD_WHEEL_RADIUS_M);
         }
-        // 控制循环内不等 ACK：启动预检已确认四轮同步链路可通，100Hz 周期要保持。
+        // 控制循环内不等 ACK；偶发 CAN 发送超时时 Board_Motor 已 StopAll，
+        // 下一拍再重试整组同步帧，不直接终止整条命令（否则一次 5ms 超时就前功尽弃）。
+        // 连续失败由 timeout 兜底；EKF/LQR 失败仍立即 abort。
         if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
         {
-            Board_Control_Abort(BOARD_CONTROL_REASON_BUS);
             continue;
         }
 
