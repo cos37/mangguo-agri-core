@@ -18,7 +18,7 @@
 #define LOC_PERIOD_MS          10U
 // 控制预检/同步帧会短暂占用 CAN；单拍位置查询失败不应停 1s。
 // 放宽到 15ms、失败后 100ms 重试，EKF 可由陀螺预测跨过短暂窗口。
-#define LOC_QUERY_WAIT_MS      5U
+#define LOC_QUERY_WAIT_MS      15U
 #define LOC_WHEEL_RETRY_MS     100U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U

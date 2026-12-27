@@ -1,6 +1,7 @@
 // LQR 直行/横行控制台命令。只做命令解析和状态显示；控制循环在 Board_Control.c。
 #include "Board_Shell.h"
 #include "Board_Control.h"
+#include "Board_ControlTest.h"
 #include "shell.h"
 #include <stdlib.h>
 #include <string.h>
@@ -116,6 +117,103 @@ static void ShellControl_Status(Shell *shell)
                (long)(s.omega_cmd * 1000.0f));
 }
 
+static void ShellControl_TestStatus(Shell *shell)
+{
+    Board_ControlTest_Result_t r;
+    uint8_t i;
+
+    if (Board_ControlTest_GetResult(&r) == 0U)
+    {
+        shellPrint(shell, "control test: no result\r\n");
+        return;
+    }
+    shellPrint(shell,
+               "test: active=%u done=%u failed=%u loop=%u/%u leg=%u/4 legs=%u elapsed=%lums\r\n",
+               (unsigned)r.active, (unsigned)r.done, (unsigned)r.failed,
+               (unsigned)r.loops_done, (unsigned)r.loops_total,
+               (unsigned)r.leg, (unsigned)r.legs_done,
+               (unsigned long)r.elapsed_ms);
+    shellPrint(shell, "config: dist=%ldmm leg_timeout=%lums\r\n",
+               (long)(r.distance_m * 1000.0f), (unsigned long)r.leg_timeout_ms);
+    shellPrint(shell, "start: x=%ldmm y=%ldmm yaw=%lddeg\r\n",
+               (long)(r.start_x * 1000.0f), (long)(r.start_y * 1000.0f),
+               (long)(r.start_yaw * 57.29578f));
+    shellPrint(shell, "end:   x=%ldmm y=%ldmm yaw=%lddeg\r\n",
+               (long)(r.end_x * 1000.0f), (long)(r.end_y * 1000.0f),
+               (long)(r.end_yaw * 57.29578f));
+    shellPrint(shell, "closure=%ldmm yaw_drift=%lddeg max_leg_err=%ldmm max_leg_yaw=%lddeg\r\n",
+               (long)(r.closure_m * 1000.0f), (long)(r.yaw_drift_rad * 57.29578f),
+               (long)(r.max_leg_err_m * 1000.0f),
+               (long)(r.max_leg_yaw_rad * 57.29578f));
+    if (r.loops_done > 0U)
+    {
+        shellPrint(shell, "loop closures:");
+        for (i = 0U; (i < r.loops_done) && (i < BOARD_CONTROL_TEST_MAX_LOOPS); i++)
+        {
+            shellPrint(shell, " %u:%ldmm/%lddeg", (unsigned)(i + 1U),
+                       (long)(r.loop_closure_m[i] * 1000.0f),
+                       (long)(r.loop_yaw_rad[i] * 57.29578f));
+        }
+        shellPrint(shell, "\r\n");
+    }
+    if (r.failed != 0U)
+    {
+        if (r.fail_reason >= 0)
+        {
+            shellPrint(shell, "fail: loop=%u leg=%u reason=%s\r\n",
+                       (unsigned)(r.fail_loop + 1U), (unsigned)(r.fail_leg + 1U),
+                       ShellControl_ReasonName((uint8_t)r.fail_reason));
+        }
+        else
+        {
+            shellPrint(shell, "fail: loop=%u leg=%u code=%d\r\n",
+                       (unsigned)(r.fail_loop + 1U), (unsigned)(r.fail_leg + 1U),
+                       (int)r.fail_reason);
+        }
+    }
+}
+
+static int ShellControl_TestStart(Shell *shell, long loops, long dist_mm, long timeout)
+{
+    int rc;
+
+    if ((loops < 1) || (loops > (long)BOARD_CONTROL_TEST_MAX_LOOPS) ||
+        (dist_mm < 100) || (dist_mm > 2000) ||
+        (timeout < 2000) || (timeout > 60000))
+    {
+        shellPrint(shell,
+                   "usage: control test [loops 1..10] [dist_mm 100..2000] [leg_ms 2000..60000]\r\n");
+        return -1;
+    }
+    rc = Board_ControlTest_Start((uint16_t)loops, (float)dist_mm / 1000.0f,
+                                 (uint32_t)timeout);
+    if (rc == 0)
+    {
+        shellPrint(shell,
+                   "control test: STARTED loops=%ld dist=%ldmm leg_timeout=%ldms\r\n",
+                   loops, dist_mm, timeout);
+        shellPrint(shell, "control test: poll 'control test status'; stop with 'control test stop'\r\n");
+        return 0;
+    }
+    if (rc == -1)
+    {
+        shellPrint(shell, "control test: already running or control active\r\n");
+    }
+    else if (rc == -2)
+    {
+        shellPrint(shell, "control test: EKF disabled; run 'ekf start'\r\n");
+    }
+    else if (rc == -3)
+    {
+        shellPrint(shell, "control test: task create failed (heap?)\r\n");
+    }
+    else
+    {
+        shellPrint(shell, "control test: bad argument\r\n");
+    }
+    return -1;
+}
+
 static int Shell_CmdControl(int argc, char **argv)
 {
     Shell *shell = Board_Shell_Get();
@@ -197,6 +295,40 @@ static int Shell_CmdControl(int argc, char **argv)
                    a, b, timeout);
         return 0;
     }
+    if (strcmp(verb, "test") == 0)
+    {
+        long loops = 5;
+        long dist_mm = 1000;
+        long leg_ms = 30000;
+
+        if ((argc >= 3) && (strcmp(argv[2], "status") == 0))
+        {
+            ShellControl_TestStatus(shell);
+            return 0;
+        }
+        if ((argc >= 3) && (strcmp(argv[2], "stop") == 0))
+        {
+            Board_ControlTest_Stop();
+            shellPrint(shell, "control test: STOP requested\r\n");
+            return 0;
+        }
+        if ((argc >= 3) && (ShellControl_ParseLong(argv[2], &loops) != 0))
+        {
+            shellPrint(shell, "control test: bad loops\r\n");
+            return -1;
+        }
+        if ((argc >= 4) && (ShellControl_ParseLong(argv[3], &dist_mm) != 0))
+        {
+            shellPrint(shell, "control test: bad dist_mm\r\n");
+            return -1;
+        }
+        if ((argc >= 5) && (ShellControl_ParseLong(argv[4], &leg_ms) != 0))
+        {
+            shellPrint(shell, "control test: bad leg_ms\r\n");
+            return -1;
+        }
+        return ShellControl_TestStart(shell, loops, dist_mm, leg_ms);
+    }
     if (strcmp(verb, "vel") == 0)
     {
         if ((argc < 4) ||
@@ -237,4 +369,4 @@ static int Shell_CmdControl(int argc, char **argv)
 
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
-    control, Shell_CmdControl, LQR straight/lateral: status/stop/hold/move/vel);
+    control, Shell_CmdControl, LQR: status/stop/hold/move/vel/test);

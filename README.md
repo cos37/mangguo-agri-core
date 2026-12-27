@@ -271,6 +271,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `ekf status` | EKF/纯里程计/陀螺仪/四轮速度、电流、位置与更新计数 |
 | `ekf reset` / `ekf start` / `ekf stop` | 对齐 yaw/清位置；暂停/恢复 EKF 的 CAN 查询（台架电机测试前先 stop） |
 | `control status` | LQR 目标/位姿/误差/速度指令/终止原因 |
+| `control test [loops] [dist_mm] [leg_ms]` / `control test status` / `control test stop` | 自动方波精度测试：前/左/后/右各 D，循环 N 次（默认 5×1000mm）；status 看每段/每圈/最终漂移 |
 | `control move <dx_mm> <dy_mm> [ms]` | 相对当前车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
 | `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
 | `control hold [ms]` / `control stop` | 当前位姿保持（0=一直保持）/ 立即停四轮并 disable |

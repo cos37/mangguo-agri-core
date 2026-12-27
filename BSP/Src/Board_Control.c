@@ -16,8 +16,10 @@
 // 控制任务只做 LQR/逆运动学/同步帧，栈不宜占满 40KB FreeRTOS heap（实测空闲约 7.8KB）。
 #define BOARD_CONTROL_TASK_STACK   768U
 #define BOARD_CONTROL_TASK_PRIO    5U
-// 100Hz：EKF 查询等待必须小于控制周期，避免 Loc_Task 超过 10ms 周期。
-#define BOARD_CONTROL_PERIOD_MS    10U
+// 精度测试/比赛用稳定基线：50Hz 控制/EKF + 每拍四轮同步触发。
+// 100Hz 控制/EKF + 50Hz 同步执行器也已 TARGET，但长时间测试中 EKF 偶发 abort；
+// 先以 50Hz 全同步做 5×1m 精度测试。
+#define BOARD_CONTROL_PERIOD_MS    20U
 #define BOARD_CONTROL_ACC          10U
 #define BOARD_CONTROL_PI           3.14159265358979323846f
 #define BOARD_CONTROL_ARRIVE_M     0.008f  // 8 mm 到位判定
@@ -435,15 +437,11 @@ static void Board_Control_Task(void *arg)
             wheel_rpm[i] = wheel_mps[i] * 60.0f /
                            (2.0f * BOARD_CONTROL_PI * BOARD_WHEEL_RADIUS_M);
         }
-        // 100Hz 控制/EKF；执行器同步帧按 50Hz（每两拍）下发，保持四轮同步触发。
-        // 实测 100Hz 同步（每拍 4 速度+2 触发+四轮应答）会让 EKF 位置查询丢拍，
-        // 50Hz 同步时 EKF 100Hz/控制 100Hz 可稳定闭环。
-        if ((send_cycle++ & 1U) == 0U)
+        // 50Hz 稳定基线：每拍四轮同步触发，四轮应答异步回传。
+        (void)send_cycle;
+        if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
         {
-            if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
-            {
-                continue;
-            }
+            continue;
         }
 
         elapsed = HAL_GetTick() - cmd.start_ms;
