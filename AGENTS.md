@@ -336,6 +336,20 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     （TEC 63、missed 858），已回退直发；ID2 action ACK 恒 00/00 但执行 → 仅 ID2 重发 3 次后
     放行；触发为广播 FF66 + addressed ID1。**仍待做：100Hz（控制帧队列/EKF 直发）、地毯/
     高速、tau 辨识、ID2 ACK 根因。**
+- **2026-12-28 最新状态（4号驱动/CAN bus-off）**：
+  - 4 号（ID4/RL）带载尖啸、稍加力保护、校正抖动，最大电流 **3.17A**（其他轮 1.1~1.9A）；
+    0.5m/s 时母线 24V→23.2V，压降仅 0.2~0.34V，供电板正常；换驱动板后仍复现。
+    用户拆减速器/断电排查后确认**电机本体正常，是驱动板问题**，已更换/修复。
+  - 修复后首次复测立即 **CAN bus-off**：`ESR=0x25、BOFF=1、LEC=2、TEC=0`；`vbus_rest` 只有
+    FL/FR，RL/RR=0；`control test` 299ms `reason=EKF`。当前停在 bus-off，需检查 4 号驱动
+    CANH/CANL、120Ω 终端、插头/供电后重新上电恢复。
+  - 当前固件：50Hz、ACC=0 + 8000rpm/s 软件斜坡、800rpm、`max_omega=1.0`、yaw 偏差 >25°
+    持续 500ms 自动停车、异步 EKF、四轮全开、ID1/ID2 可选 ACK 掩码、canrx prio6；
+    `control test` 已加 `vbus_rest/vbus_min/drop/curr_max` 与 60s 默认段超时。
+  - 0.5m/s 的 1×300 曾过（闭环 6mm）但伴随 TEC；1m/5×1m 尚未通过；ACC=0 曾导致 yaw 震荡，
+    已加斜坡/限幅/保护但尚未在电机/总线恢复后复验。
+  - SerialShell 键盘吞键已修复（NumLock 状态位 0x8 被误判为 Alt + 焦点兜底），59 项测试过，
+    提交 `7e6b59e`；当前构建 `text 123840 / data 41096 / bss 48512`，提交 `23eb2f4`。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -355,7 +369,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 123116、data 41096、bss 48448**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 123840、data 41096、bss 48512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -390,7 +404,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字；当前 50Hz 长测配置)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 6, 512 字；当前 50Hz 长测配置)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
