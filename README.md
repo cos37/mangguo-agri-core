@@ -25,7 +25,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 姿态 | HWT101 单轴陀螺仪：USART2（PA2/PA3）115200 8N1，`Board_Imu` 任务解析并发布快照 |
 | 光流 | LC307（优象/WHEELTEC）解析/配置库 + `Board_Flow`；USART3（CN10）19200 8N1，50 Hz 14 字节帧，自动监听/配置/重试；见 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md) |
 | 定位 | 100 Hz `ekf` 任务：X 型麦轮四轮里程计（Emm42 位置/速度，5.18:1，轮径 7.7 cm）+ HWT101 yaw/omega 6 状态 EKF；纯算法在 `Model/KF`；光流尚未接入；见 [Docs/Localization.md](Docs/Localization.md) |
-| 运动控制 | 当前 50 Hz `ctrl` 任务：直行/横行 + yaw 保持，`Model/Lqr` 内环 LQR + 外环位置；`control move/vel/hold/stop`；四轮用 `Board_Motor_SetWheelRpmSync` 同步下发；见 [Docs/Lqr.md](Docs/Lqr.md) |
+| 运动控制 | 当前 100 Hz 控制/EKF + 50 Hz 同步执行器：直行/横行 + yaw 保持，`Model/Lqr` 内环 LQR + 外环位置；`control move/vel/hold/stop`；四轮用 `Board_Motor_SetWheelRpmSync` 同步下发；见 [Docs/Lqr.md](Docs/Lqr.md) |
 | 工程 | STM32CubeMX 6.5.0 + FW_F4 V1.27.1，GCC Makefile |
 
 ## 硬件连接

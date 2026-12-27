@@ -1,9 +1,11 @@
 # 直行/横行 LQR 控制（`Model/Lqr` + `Board_Control`）
 
-> 状态（2026-12-27 晚）：**主机仿真 `TEST PASS`；固件上板；50Hz 实车闭环已通过**
-> （直行/横移 0.1m 与 0.3m，全部 TARGET、位置误差 3~5mm、yaw 保持 ±1°、TEC 0~25）。
-> 关键修正：**HWT101 yaw/omega 符号实测与 LQR 约定相反**，`BOARD_IMU_YAW_SIGN/OMEGA_SIGN`
-> 已改为 **-1**；同时 50Hz 用 `dt=0.02` 的 K、外环 `kp=1.0`、限速 0.25m/s。
+> 状态（2026-12-27 晚）：**主机仿真 `TEST PASS`；50Hz 实车闭环通过；100Hz 控制/LQR/EKF +
+> 50Hz 同步执行器也已 TARGET**（直行/横移 0.1m/0.3m 位置 3~7mm、yaw ±1°）。
+> **完整 100Hz 同步执行器尚未通过**：每拍 4 速度+2 触发+四轮应答+EKF 4 帧会让 EKF 位置
+> 查询丢拍/control `reason=EKF`；当前保留 100Hz 控制/EKF、50Hz 同步执行器，下一步做异步
+> EKF 查询或降低查询帧数。关键修正：**HWT101 确实装反**，`BOARD_IMU_YAW_SIGN/OMEGA_SIGN=-1`；
+> 50Hz 用 dt=0.02 的 K、`kp=1.0`、限速 0.25m/s。
 >
 > 用户确认的比赛运动模式（2026-12-27）：场地内**基本没有拐弯**；跨垄用**横移**；
 > 主要就是**直行或横行 + 保持 yaw**。因此不实现复杂曲线/原地转路径，保留转向能力但不作主场景。
@@ -197,7 +199,13 @@ text 119540 / data 41096 / bss 47512
     提到 prio 6 后 **TEC=0**，但 EKF 位置仍丢（`missed` 110/260），control 1.0~2.5s 后
     `reason=EKF`、几乎没动；把 query wait 放宽到 25ms 更差。**100Hz LQR 尚未通过**，
     需改 EKF 查询调度（如 EKF 50Hz/control 100Hz）或降低控制帧数，当前回退 50Hz。
-- 待继续：100Hz 的 EKF 调度；地毯/高速、tau 辨识、ID2 ACK 根因。
+- **100Hz 进展（2026-12-27 晚）**：
+  - 控制/EKF 100Hz + 执行器同步 50Hz（每 2 拍，`canrx`6/EKF4）：`control move 100 0 8000`
+    两次 TARGET（3.30s/5mm/TEC0；3.88s/7mm/TEC101），`missed` 270~330。
+  - 完整 100Hz 同步（每拍 4 速度+2 触发+四轮应答+EKF 4 帧）：EKF 位置查询丢拍，
+    control 1~2s 后 `reason=EKF`；`canrx`7/EKF6、EKF 50Hz/control100、非同步 100Hz 均未通过。
+  - 当前保留 **100Hz 控制/LQR/EKF + 50Hz 同步执行器**；下一步需异步 EKF 查询/减少查询帧。
+- 待继续：完整 100Hz 执行器与 EKF 查询调度；地毯/高速、tau 辨识、ID2 ACK 根因。
 
 ## 6. 限制与待确认
 

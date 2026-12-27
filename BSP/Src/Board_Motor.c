@@ -214,6 +214,52 @@ int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack)
     return rc;
 }
 
+int Board_Motor_SetWheelRpmStream(const float wheel_rpm[4], uint8_t acc)
+{
+    uint32_t i;
+    emm42_motor_t *motors[BOARD_MOTOR_COUNT];
+    uint16_t speeds[BOARD_MOTOR_COUNT];
+    uint8_t dirs[BOARD_MOTOR_COUNT];
+
+    if (wheel_rpm == NULL)
+    {
+        return -1;
+    }
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        float motor_rpm;
+
+        motors[i] = Board_Motor_GetPosition(s_sync_pos[i]);
+        if (motors[i] == NULL)
+        {
+            return -1;
+        }
+        if (!isfinite(wheel_rpm[i]))
+        {
+            return -1;
+        }
+        motor_rpm = wheel_rpm[i] * BOARD_GEAR_RATIO * s_sync_sign[i];
+        if (fabsf(motor_rpm) > BOARD_MOTOR_MAX_RPM)
+        {
+            return -1;
+        }
+        speeds[i] = (uint16_t)(fabsf(motor_rpm) + 0.5f);
+        dirs[i] = (motor_rpm < 0.0f) ? EMM42_DIR_CCW : EMM42_DIR_CW;
+    }
+
+    // 直接速度模式（sync=0）：每个电机收到即执行，不做 FF66 同步触发。
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        if (emm42_motor_set_speed(motors[i], dirs[i], speeds[i], acc,
+                                  EMM42_SYNC_DISABLE) != 0)
+        {
+            (void)Board_Motor_StopAll();
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
                                 uint8_t wait_ack)
 {

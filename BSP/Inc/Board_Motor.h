@@ -28,5 +28,8 @@ uint8_t Board_Motor_Count(void);
 int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack);
 int Board_Motor_StopAll(void);
 int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc, uint8_t wait_ack);
+// 100Hz 试验：四轮直接 sync=0 速度（无 FF66 触发），省去每拍 2 个触发帧；
+// 四轮命令在 TX 队列中按序连续发出，间隔 <0.5ms；ACK 仍异步回传。
+int Board_Motor_SetWheelRpmStream(const float wheel_rpm[4], uint8_t acc);
 
 #endif /* BOARD_MOTOR_H */
