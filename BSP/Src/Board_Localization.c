@@ -18,8 +18,6 @@
 #define LOC_PERIOD_MS          10U
 // 控制预检/同步帧会短暂占用 CAN；单拍位置查询失败不应停 1s。
 // 放宽到 15ms、失败后 100ms 重试，EKF 可由陀螺预测跨过短暂窗口。
-#define LOC_QUERY_WAIT_MS      15U
-#define LOC_WHEEL_RETRY_MS     100U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U
@@ -61,52 +59,29 @@ static void Loc_Publish(const Board_Localization_Snapshot_t *snap)
     xSemaphoreGive(s_lock);
 }
 
-// 每拍连续发 4 轮位置查询（0x36），可选再发 4 条电流查询（0x27，10Hz）。
-// 只等位置 fresh；轮速由位置差/dt 计算，避免 100Hz 下 12 条查询/应答挤爆 CAN。
-// 超时 5ms；总线无应答时由上层 1s 退避，不拖死 100Hz 周期。
-static uint8_t Loc_QueryAll(emm42_motor_t *motors[4], uint8_t query_current)
+// 异步查询：本拍只发下一轮位置查询（0x36），不等待；上一轮应答在下一拍开头收集。
+// 这样即使 100Hz 同步速度帧/四轮应答让位置应答晚 1~2 拍，EKF 任务也不会阻塞或丢周期；
+// 只有上一轮 4 轮位置都 fresh 才做轮速更新，否则该拍 wheel_ok=0（控制有 500ms 容忍）。
+static void Loc_SendQueries(emm42_motor_t *motors[4], uint8_t query_current)
 {
     uint32_t i;
-    uint32_t start = HAL_GetTick();
 
     for (i = 0U; i < 4U; i++)
     {
-        if (motors[i] == NULL)
+        if (motors[i] != NULL)
         {
-            return 0U;
+            (void)emm42_motor_query_position(motors[i]);
         }
-        (void)emm42_motor_query_position(motors[i]);
     }
     if (query_current != 0U)
     {
         for (i = 0U; i < 4U; i++)
         {
-            (void)emm42_motor_query_current(motors[i]);
-        }
-    }
-
-    for (;;)
-    {
-        uint8_t all_ok = 1U;
-        for (i = 0U; i < 4U; i++)
-        {
-            emm42_motor_snapshot_t snap;
-            emm42_motor_get_snapshot(motors[i], &snap);
-            if (snap.pos_fresh == 0U)
+            if (motors[i] != NULL)
             {
-                all_ok = 0U;
-                break;
+                (void)emm42_motor_query_current(motors[i]);
             }
         }
-        if (all_ok != 0U)
-        {
-            return 1U;
-        }
-        if ((HAL_GetTick() - start) >= LOC_QUERY_WAIT_MS)
-        {
-            return 0U;
-        }
-        vTaskDelay(pdMS_TO_TICKS(1U));
     }
 }
 
@@ -120,7 +95,6 @@ static void Loc_Task(void *arg)
     uint8_t valid = 0U;
     uint32_t last_tick = 0U;
     uint32_t last_wheel_tick = 0U;
-    uint32_t wheel_retry_tick = 0U;
     uint32_t updates = 0U;
     uint32_t missed = 0U;
     TickType_t last_wake = xTaskGetTickCount();
@@ -143,6 +117,7 @@ static void Loc_Task(void *arg)
         float wheel_mps[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         uint32_t gyro_age = 0U;
         uint32_t i;
+        uint8_t all_ok;
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(LOC_PERIOD_MS));
 
@@ -171,16 +146,26 @@ static void Loc_Task(void *arg)
         motors[1] = Board_Motor_GetPosition(BOARD_MOTOR_FR);
         motors[2] = Board_Motor_GetPosition(BOARD_MOTOR_RL);
         motors[3] = Board_Motor_GetPosition(BOARD_MOTOR_RR);
-        // 无电机/总线无应答时不要每 10ms 卡在 5ms 发送超时里：失败后 1s 再试；
-        // 陀螺仪仍按 100Hz 更新，EKF 继续预测。
-        if (now >= wheel_retry_tick)
+        // 先收集上一拍查询的应答；4 轮都 fresh 才在这拍做轮速更新。
+        all_ok = 1U;
+        for (i = 0U; i < 4U; i++)
         {
-            wheel_ok = Loc_QueryAll(motors, ((updates % 10U) == 0U) ? 1U : 0U);
-            if (wheel_ok == 0U)
+            emm42_motor_snapshot_t snap;
+            if (motors[i] == NULL)
             {
-                wheel_retry_tick = now + LOC_WHEEL_RETRY_MS;
+                all_ok = 0U;
+                break;
+            }
+            emm42_motor_get_snapshot(motors[i], &snap);
+            if (snap.pos_fresh == 0U)
+            {
+                all_ok = 0U;
+                break;
             }
         }
+        wheel_ok = all_ok;
+        // 不等待应答，立刻发下一轮查询；应答在后续拍收齐。
+        Loc_SendQueries(motors, ((updates % 10U) == 0U) ? 1U : 0U);
         now = HAL_GetTick();
         for (i = 0U; i < 4U; i++)
         {
@@ -218,7 +203,6 @@ static void Loc_Task(void *arg)
             have_prev = 0U;
             valid = 1U;
             last_tick = now;
-            wheel_retry_tick = 0U;
             if (wheel_ok != 0U)
             {
                 for (i = 0U; i < 4U; i++)

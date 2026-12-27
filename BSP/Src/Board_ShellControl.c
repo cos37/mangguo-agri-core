@@ -299,7 +299,8 @@ static int Shell_CmdControl(int argc, char **argv)
     {
         long loops = 5;
         long dist_mm = 1000;
-        long leg_ms = 30000;
+        // 1m 段在 0.5m/s + 到位稳定下可能超过 30s；默认给 60s，避免正常段被误 timeout。
+        long leg_ms = 60000;
 
         if ((argc >= 3) && (strcmp(argv[2], "status") == 0))
         {

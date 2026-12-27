@@ -265,7 +265,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 123148、data 41096、bss 48448，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 123116、data 41096、bss 48448，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

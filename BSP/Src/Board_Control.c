@@ -28,10 +28,11 @@
 #define BOARD_CONTROL_SETTLE_MS    300U
 #define BOARD_CONTROL_WHEEL_LOST_ABORT_MS 500U
 #define BOARD_CONTROL_MAX_MOVE_M   3.0f
-#define BOARD_CONTROL_MAX_VEL_MPS  0.4f
+#define BOARD_CONTROL_MAX_VEL_MPS  0.5f
 // 单轮电机上限 600rpm（Board_Motor 硬限制）；合成运动时四轮可能超限，
 // 控制层按比例缩放四轮指令，而不是让 Board_Motor 直接报错中止。
-#define BOARD_CONTROL_MAX_MOTOR_RPM 600.0f
+// 0.5m/s 车体速度 → 轮端 124rpm → 电机 642rpm；提高到 750rpm 留叠加/纠偏余量。
+#define BOARD_CONTROL_MAX_MOTOR_RPM 750.0f
 
 typedef struct
 {
@@ -207,8 +208,8 @@ void Board_Control_Init(void)
     s_lqr.k[2][3] = 1.9706708f;
     s_lqr.kp_x = 1.0f;
     s_lqr.kp_y = 1.0f;
-    s_lqr.max_vx = 0.25f;
-    s_lqr.max_vy = 0.25f;
+    s_lqr.max_vx = 0.50f;
+    s_lqr.max_vy = 0.50f;
 
     memset(&s_cmd, 0, sizeof(s_cmd));
     memset(&s_status, 0, sizeof(s_status));

@@ -314,7 +314,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     EKF 50Hz/control100、非同步 100Hz（4 速度无触发）均未通过。当前保留 **100Hz 控制/LQR/EKF +
     50Hz 同步执行器**；完整 100Hz 执行器需异步 EKF 查询或降低 EKF/查询帧数。
   - **自动方波精度测试任务（2026-12-27 晚）**：`control test [loops] [dist_mm] [leg_ms]`
-    默认 5 圈×1000mm、每段 30s；顺序 前→左→后→右，每段相对当前位姿；`control test status`
+    默认 5 圈×1000mm、每段 60s；顺序 前→左→后→右，每段相对当前位姿；`control test status`
     输出每段/每圈闭环误差、最终漂移、max leg error；`control test stop` 中止。
     `Board_ControlTest.c` 按需创建 512 字任务，结束自删（heap 4512→2352→4512）。
     短测 `control test 1 300 30000`（四轮全开、50Hz）：前进 300mm 到位误差 2mm，左移段
@@ -323,6 +323,15 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     不可靠，建议精度测试先把 ID2 Response 改回 None**（ID1/3/4 保持 Receive）；全开长跑
     EKF 漏拍原因待查（疑似 ID2 反馈/总线应答负载）。当前 50Hz；构建 `text 123148`。
     **canrx prio 2 对比**：单测 0.3m 左移 TARGET 9.1s/7mm/TEC29（missed=800）；但 `control test 1 300` 前进段 7s 时 EKF abort（TEC65），all-ACK 长跑仍不可靠。**建议把 ID2 Response=None 后再跑精度测试。**
+  - **EKF 异步查询（2026-12-27 晚）**：`Loc_SendQueries` 只发位置查询不等待；下一拍开头收上一轮
+    `pos_fresh`，4 轮齐才更新轮速；`wheel_ok` 可短暂 0，控制 500ms 容忍。修复了此前同步等
+    15ms 在 100Hz/all-ACK 下卡住 EKF 的问题。50Hz、四轮全开下：
+    - 1×300mm 方波：TARGET，4 段；closure **14mm**，max leg 5mm；TEC=0（async 前同条件失败）；
+    - 5×1m 0.5m/s 首测：前 1m 段 30s timeout，yaw 118°→93°（碰撞/障碍导致），**该次作废**；
+    - 提速：`BOARD_MOTOR_MAX_RPM=750`、`BOARD_CONTROL_MAX_MOTOR_RPM=750`、LQR max 0.5m/s；
+      0.5m/s 1×300mm 闭环 6mm/TEC=141（曾被碰撞，暂不作为定论）。
+  - **当前 0.5m/s 测试建议**：清场后先 `control test 1 1000 60000`，再 `control test 5 1000 60000`；
+    `control test` 默认每段 60s。100Hz 全同步 + 异步 EKF 尚未在清场后验证，等测试完成再升级。
   - 试过 CAN TX 队列状态机（32 帧队列 + canrx 1ms + prio 6）：bench PASS 但 EKF 漏拍
     （TEC 63、missed 858），已回退直发；ID2 action ACK 恒 00/00 但执行 → 仅 ID2 重发 3 次后
     放行；触发为广播 FF66 + addressed ID1。**仍待做：100Hz（控制帧队列/EKF 直发）、地毯/
@@ -346,7 +355,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 123148、data 41096、bss 48448**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 123116、data 41096、bss 48448**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
