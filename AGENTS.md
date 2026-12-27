@@ -295,12 +295,18 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     - `control move 0 300 12000`：TARGET 9.14s，误差 3mm，yaw 0.5°，TEC 25。
     四轮到位后自动 disable；EKF wheel_ok=1，missed 累计 100；heap 空闲 4512B。
   - 构建通过（无 warning）：`text 119540 / data 41096 / bss 47512`；已烧录（`--speed 500`）。
-  - **TX 队列改为 TX 邮箱空中断驱动（2026-12-27 晚，待上电验证）**：`emm42_send_packet` 只入
+  - **TX 队列改为 TX 邮箱空中断驱动（2026-12-27 晚，已上电验证）**：`emm42_send_packet` 只入
     32 帧队列并立即 kick；`Board_Can` 打开 `CAN1_TX_IRQn` + `CAN_IT_TX_MAILBOX_EMPTY`，
     `HAL_CAN_TxMailbox0/1/2CompleteCallback` 调 `emm42_motor_tx_isr()` 继续泵队列。
     **避免用户踩过的坑**：队列空时 ISR 直接返回、不留常驻 active 状态；每次 enqueue 重新
-    kick；3 邮箱满时由 TX 空中断接力。构建 `text 119812 / data 41096 / bss 48288`，
-    无 warning；当前板子断电，尚未上电验证。用户同时把四轮指令应答全开（Response=Receive）。
+    kick；3 邮箱满时由 TX 空中断接力。上电验证：连续 query、空闲 2s 再 query、`bench move`
+    均正常，无发送死锁。构建 `text 119812 / data 41096 / bss 48288`，无 warning。
+  - **四轮应答全开（Response=Receive）实测**：`bench move` PASS；**50Hz**（`canrx` prio 6、
+    EKF query wait 15ms）`control move 100 0 8000` → **TARGET 3.29s、误差 5mm、TEC=0**；
+    missed 280，wheel_ok=1。**100Hz**：`canrx` prio 2 时 TEC=81；prio 6 后 **TEC=0**，但 EKF
+    位置仍丢（missed 110/260），control 1~2.5s 后 `reason=EKF`、几乎没动；query wait 25ms 更差。
+    **100Hz LQR 未通过**，当前回退 50Hz；下一步需改 EKF 查询调度（EKF 50Hz/control 100Hz）
+    或减少控制帧。
   - 试过 CAN TX 队列状态机（32 帧队列 + canrx 1ms + prio 6）：bench PASS 但 EKF 漏拍
     （TEC 63、missed 858），已回退直发；ID2 action ACK 恒 00/00 但执行 → 仅 ID2 重发 3 次后
     放行；触发为广播 FF66 + addressed ID1。**仍待做：100Hz（控制帧队列/EKF 直发）、地毯/
@@ -359,7 +365,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 6, 512 字；高优先级清 RX FIFO0)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |

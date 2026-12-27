@@ -16,9 +16,9 @@
 // 控制任务只做 LQR/逆运动学/同步帧，栈不宜占满 40KB FreeRTOS heap（实测空闲约 7.8KB）。
 #define BOARD_CONTROL_TASK_STACK   768U
 #define BOARD_CONTROL_TASK_PRIO    5U
-// 实测：100Hz（6 帧/10ms + EKF）TEC 89、EKF missed 201、0.1m 只走 44mm；
-// 50Hz（20ms）TEC 53、missed 90、0.1m 走到 143mm（有超调，未到位）。
-// 先以 50Hz 作为可工作的闭环基线；LQR 默认 K 仍按 dt=0.01s，后续按 20ms 重算。
+// 50Hz（20ms）为已验证基线。100Hz + 四轮全应答 + ISR 队列实测：CAN 链路可做到
+// TEC=0（CAN RX 任务 prio 6），但 EKF 位置应答仍丢（missed 110~260），control 1~2.5s
+// 后 reason=EKF；需改 EKF 查询调度后再冲 100Hz。当前回到 50Hz 稳定闭环。
 #define BOARD_CONTROL_PERIOD_MS    20U
 #define BOARD_CONTROL_ACC          10U
 #define BOARD_CONTROL_PI           3.14159265358979323846f

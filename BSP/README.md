@@ -240,7 +240,7 @@ motor query 1
 - **100 Hz 定位**：`Board_Localization` 每 10 ms 发 4 电机位置（`0x36`），每 10 拍发 4 条
   电流（`0x27`），最多等 5 ms 位置 fresh；位置差算纯里程计，位置差/实际间隔算轮速进 EKF
   （不再每拍查 `0x35`，避免 12 帧/拍压垮 CAN）；HWT101 的 `yaw/omega` 作为陀螺仪测量；
-  任务 prio 4，高于 `canrx` 2、`shell` 3。查询失败（如未接电机）后 1 s 重试；默认
+  任务 prio 4，低于 `canrx` 6（高优先级清 RX FIFO0，避免 100Hz 全应答时 overrun），高于 `shell` 3。查询失败（如未接电机）后 1 s 重试；默认
   **不自动查询**（`BOARD_EKF_AUTO_START=0`），接好电机后 `ekf start`。
   实测四轮已上电时：位置查询 100Hz 下 `wheel ok=1`、`missed` 0~100，前/后/左/右位移
   约 ±11~12 cm，CAN TEC 回 0~8。`ekf status` 查看；参数/标定见

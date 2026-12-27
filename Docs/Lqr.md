@@ -182,14 +182,22 @@ text 119540 / data 41096 / bss 47512
 - 50Hz 首测（10ms K/kp2.5/0.4m/s）超调，4s 误差 42mm；100Hz 因 CAN 负载更差，回退 50Hz。
 - 试过 **轮询式** CAN TX 队列（32 帧 + canrx 1ms 排空 + prio 6）：bench PASS，但 EKF 漏拍严重
   （TEC 63、missed 858），已回退直发；保留发送失败重试、EKF 15ms/100ms、wheel_ok 500ms 容忍。
-- **当前实现（2026-12-27 晚，待上电验证）**：改为 **TX 邮箱空中断驱动队列**：
+- **当前实现（2026-12-27 晚，已上电验证）**：**TX 邮箱空中断驱动队列**：
   - `emm42_send_packet` 只入 32 帧静态队列并立即 kick；不阻塞等邮箱；
   - `Board_Can` 使能 `CAN1_TX_IRQn` + `CAN_IT_TX_MAILBOX_EMPTY`，TX 完成回调调用
     `emm42_motor_tx_isr()` 继续泵队列；
   - **防止“队列空后卡死”**：ISR 在队列空时直接返回，不设“只能等中断再发”的常驻状态；
     每次 enqueue 都重新 kick；3 个邮箱满时由 TX 空中断接力；
-  - 构建 `text 119812 / data 41096 / bss 48288`，无 warning；**尚未上电验证**。
-- 待继续：上电后先 `bench move`，全 ACK 50Hz LQR，再试 100Hz；地毯/高速、tau 辨识、ID2 ACK 根因。
+  - 上电验证：连续 `motor query`、空闲 2s 后再 query、`bench move` 均正常，无发送死锁。
+- **四轮应答全开（Response=Receive）实测**：
+  - `bench move fwd 60 800` PASS；
+  - **50Hz**（`canrx` 提到 prio 6，EKF query wait 15ms）：`control move 100 0 8000` →
+    **TARGET 3.29s、误差 5mm、TEC=0**；wheel_ok=1，missed 280；当前采用 50Hz 基线。
+  - **100Hz**（K 仍为 20ms 整定值，仅验证 CAN/EKF）：`canrx` prio 2 时 TEC=81；
+    提到 prio 6 后 **TEC=0**，但 EKF 位置仍丢（`missed` 110/260），control 1.0~2.5s 后
+    `reason=EKF`、几乎没动；把 query wait 放宽到 25ms 更差。**100Hz LQR 尚未通过**，
+    需改 EKF 查询调度（如 EKF 50Hz/control 100Hz）或降低控制帧数，当前回退 50Hz。
+- 待继续：100Hz 的 EKF 调度；地毯/高速、tau 辨识、ID2 ACK 根因。
 
 ## 6. 限制与待确认
 
