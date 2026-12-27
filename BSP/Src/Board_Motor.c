@@ -1,4 +1,4 @@
-// 四轮 Emm42 共享实例管理；不创建任务、不发周期命令。
+﻿// 四轮 Emm42 共享实例管理；不创建任务、不发周期命令。
 #include "Board_Motor.h"
 #include "Board_Can.h"
 #include "Board_Config.h"
@@ -8,8 +8,8 @@
 #include <math.h>
 #include <string.h>
 
-// 支持 0.5m/s 车体速度（约 642 电机 rpm），留余量；上位机/供电板已升级。
-#define BOARD_MOTOR_MAX_RPM       750.0f
+// 支持 0.5m/s 车体速度（约 642 电机 rpm）+ yaw 纠偏，留余量；供电板已升级。
+#define BOARD_MOTOR_MAX_RPM       800.0f
 #define BOARD_MOTOR_ACK_MS        50U
 #define BOARD_MOTOR_ACK_RETRY     3U
 // 2026-12-27 实测：ID2（FR）正常速度/同步命令都执行，但指令应答（action ACK）恒为

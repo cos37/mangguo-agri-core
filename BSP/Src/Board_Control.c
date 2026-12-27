@@ -16,11 +16,11 @@
 // 控制任务只做 LQR/逆运动学/同步帧，栈不宜占满 40KB FreeRTOS heap（实测空闲约 7.8KB）。
 #define BOARD_CONTROL_TASK_STACK   768U
 #define BOARD_CONTROL_TASK_PRIO    5U
-// 精度测试/比赛用稳定基线：50Hz 控制/EKF + 每拍四轮同步触发。
-// 100Hz 控制/EKF + 50Hz 同步执行器也已 TARGET，但长时间测试中 EKF 偶发 abort；
-// 先以 50Hz 全同步做 5×1m 精度测试。
+// 先做 0.5m/s 的 5×1m 精度测试：50Hz 控制/EKF + 50Hz 全同步 + 四轮全应答 + 异步 EKF 查询。
+// 100Hz 全同步已用不动车 hold 验证 EKF 不再 abort，但 TEC 会升到 141，等精度测试后再升级。
 #define BOARD_CONTROL_PERIOD_MS    20U
-#define BOARD_CONTROL_ACC          10U
+// 用户实测 10 的加速延迟过大；按 Emm42 语义 acc=0 不做加减速曲线，速度指令直接生效。
+#define BOARD_CONTROL_ACC          0U
 #define BOARD_CONTROL_PI           3.14159265358979323846f
 #define BOARD_CONTROL_ARRIVE_M     0.008f  // 8 mm 到位判定
 #define BOARD_CONTROL_ARRIVE_MPS   0.03f
@@ -31,8 +31,9 @@
 #define BOARD_CONTROL_MAX_VEL_MPS  0.5f
 // 单轮电机上限 600rpm（Board_Motor 硬限制）；合成运动时四轮可能超限，
 // 控制层按比例缩放四轮指令，而不是让 Board_Motor 直接报错中止。
-// 0.5m/s 车体速度 → 轮端 124rpm → 电机 642rpm；提高到 750rpm 留叠加/纠偏余量。
-#define BOARD_CONTROL_MAX_MOTOR_RPM 750.0f
+// 0.5m/s 车体速度 → 轮端 124rpm → 电机 642rpm；750rpm 时 yaw 纠偏余量不足（1m 直行漂 21°），
+// 提到 900rpm（轮端 0.7m/s）作为 0.5m/s 的纠偏/叠加余量。
+#define BOARD_CONTROL_MAX_MOTOR_RPM 800.0f
 
 typedef struct
 {
