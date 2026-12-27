@@ -57,4 +57,27 @@
 
 #define BOARD_LCD_SPI_TIMEOUT_MS 100U
 
+// ---------------------------------------------------------------------------
+// 底盘 / 里程计 / EKF（2026-12-27 用户提供）
+// 麦轮 X 型：左前/右后 A 型，右前/左后 B 型；电机正转 = 轮子向前。
+// 车宽/车长按轮心距理解；若实际是外廓尺寸，需要改成轮心距再标定。
+// ---------------------------------------------------------------------------
+#define BOARD_MOTOR_ID_FL       1U
+#define BOARD_MOTOR_ID_FR       2U
+#define BOARD_MOTOR_ID_RR       3U
+#define BOARD_MOTOR_ID_RL       4U
+#define BOARD_TRACK_WIDTH_M     0.20912f   // 左右轮心距：20.912 cm
+#define BOARD_WHEELBASE_M       0.1214f    // 前后轮心距：12.14 cm
+#define BOARD_WHEEL_DIAMETER_M  0.077f     // 麦轮直径：7.7 cm
+#define BOARD_WHEEL_RADIUS_M    (0.5f * BOARD_WHEEL_DIAMETER_M)
+#define BOARD_GEAR_RATIO        5.18f      // 电机:轮 = 5.18:1
+#define BOARD_ENCODER_COUNTS_PER_REV 65536.0f // Emm42 实时位置：65536/电机圈
+// 方向标定：若单轮正转方向相反，把对应 sign 改 -1；HWT101 装反同理。
+#define BOARD_WHEEL_SIGN_FL     1.0f
+#define BOARD_WHEEL_SIGN_FR     1.0f
+#define BOARD_WHEEL_SIGN_RR     1.0f
+#define BOARD_WHEEL_SIGN_RL     1.0f
+#define BOARD_IMU_YAW_SIGN      1.0f
+#define BOARD_IMU_OMEGA_SIGN    1.0f
+
 #endif /* BOARD_CONFIG_H */

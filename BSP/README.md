@@ -16,7 +16,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
-| Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte` |
+| Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
+| 定位 | `Model/KF`：X 型麦轮里程计 + HWT101 6 状态 EKF（纯 C）；`Board_Localization` 100 Hz 任务（prio 4/1024 字）、`Board_Motor` 4 电机共享实例；光流未接入；见 [Docs/Localization.md](../Docs/Localization.md) |
 
 ### 引脚映射
 
@@ -63,9 +64,13 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_ShellFlow.c`：`flow status/test/init/decode`（LC307 光流快照、实时帧、离线解析）。
 - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
+- `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。
+- `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h`：100 Hz 定位任务（prio 4、1024 字栈）；轮询 4 电机位置/速度/电流 + HWT101，发布 EKF/纯里程计快照；CAN 查询超时 3 ms，失败 100 ms 重试。
+- `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
+- `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1，创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：启动 CAN1、`Board_Motor_Init()` 注册 4 个电机；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
@@ -167,6 +172,9 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `flow test [ms]` | 在时间窗内每来一帧打印一次（默认 1000 ms，最大 10000 ms） |
 | `flow init` | 请求后台重新监听/配置 LC307 |
 | `flow decode <28 hex>` | 不接模块时离线解析一帧（28 个十六进制字符，无空格） |
+| `ekf status` | 打印 EKF 位姿/速度、纯里程计、陀螺仪 yaw/omega、四轮速度/电流/位置、更新/丢拍计数 |
+| `ekf reset` | 下一周期把 yaw 对齐当前 HWT101 yaw 并清零位置 |
+| `ekf start` / `ekf stop` | 恢复/暂停 EKF 的 4 电机 CAN 查询；台架 `motor`/`bench motor` 前先 `ekf stop` |
 
 示例：
 
@@ -210,13 +218,20 @@ motor query 1
   并打开 CAN1_RX0 中断。`HAL_CAN_RxFifo0MsgPendingCallback` 只调用
   `emm42_motor_can_rx_isr()` 入队；`App_CanRxTask` 收到任务通知后调用
   `emm42_motor_process_rx()` 解析状态。其它任务用 `emm42_motor_get_snapshot()` 取副本。
-  目前只启动总线，还没有注册具体电机 ID，以免在不知道地址时误发指令；
-  板级/控制代码里调用 `emm42_motor_init()` 即可注册。
+  `Board_Motor_Init()` 启动后注册 4 个电机：FL=1、FR=2、RR=3、RL=4（ID 宏在
+  `Board_Config.h`）；Shell `motor` 与 `Board_Localization` 共用这些实例。若改接线/ID，
+  修改 `BOARD_MOTOR_ID_*`，并同步 `Board_Motor` 的轮位映射。
 - CAN1 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能（旧驱动一致）；
   新板引脚为 **PD0(RX)/PD1(TX)**（旧配置的 PA12 已删除）。CAN2 为 PB12/PB13，保持
   `.ioc` 配置但未启动。
 - `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
-  `Drivers/Emm42/src`、`Drivers/HWT101/src`、`Drivers/LC307/src` 加入构建。
+  `Drivers/Emm42/src`、`Drivers/HWT101/src`、`Drivers/LC307/src`、`Model/KF/src` 加入构建。
+- **100 Hz 定位**：`Board_Localization` 每 10 ms 发 4 电机 ×（`0x36` 位置、`0x35` 速度、
+  `0x27` 电流），最多等 3 ms fresh；位置差算纯里程计，速度算 `[vx,vy,omega]` 进 EKF，
+  HWT101 的 `yaw/omega` 作为陀螺仪测量；任务 prio 4，高于 `canrx` 2、`shell` 3。
+  查询失败（如未接电机）后 100 ms 重试，避免每周期卡在 CAN 发送超时；无电机时 EKF 仍可按
+  陀螺仪预测。`ekf status` 查看；参数/标定见 [Docs/Localization.md](../Docs/Localization.md)。
+  台架测试电机前先 `ekf stop`，否则 EKF 的周期查询会与 `motor`/`bench motor` 抢应答。
 - LC307：`Drivers/LC307` 只做解析/配置命令；`Board_Flow` 在 USART3 上以 19200 收发，
   `USART3_IRQHandler` 定义在 `Board_Flow.c`，RX 中断只写 StreamBuffer；`flow` 任务
   负责 1.5s 监听、162 个寄存器配置、重试、快照发布（prio 2、1024 字栈）。
@@ -236,11 +251,11 @@ make -j8
 - `build/Mangguo.hex`
 - `build/Mangguo.bin`
 
-当前构建结果（`arm-none-eabi-size`，2026-12-26 加入 HWT101/`Board_Imu` 与 `bench` 后）：
-text 99852、data 41092、bss 46792，CCM 中另有 40KB FreeRTOS heap（新增 `imu` 任务后
-预计空闲约 12KB，待上板 `heap` 确认）。
-（含 `cpu`/`lograte`、run-time stats、`flow`、`imu` 任务与 LC307 配置表；日志 CPU 占用实测见
-[Docs/Logging.md](../Docs/Logging.md) 6.1。）
+当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
+text 110100、data 41092、bss 46936，CCM 中另有 40KB FreeRTOS heap（新增 `imu` 与 `ekf`
+任务后预计空闲约 7–8KB，待上板 `heap` 确认）。
+（含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
+[Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）
 `text` 已包含日志命令与 `sdblk` 诊断；LVGL 未链接。LetterShell 上游的
 strict-aliasing 告警已用 `-fno-strict-aliasing` 处理，当前干净构建无告警。
 
@@ -321,13 +336,16 @@ exit
 本机没有板子，仅完成了完整编译、目标文件检查和链接。上板后建议按顺序验证：
 
 1. 上电看串口是否输出 `CAN1 start OK` 和 FatFs 挂载信息，输入 `help` / `sdinfo`；
-2. 电机：先 `motor init <地址>`，再 `motor enable <id> 1`、`motor speed <id> 100` 看是否转动，
-   `motor query <id>` 检查电压/电流/位置回传；`can` 看 TEC/REC 是否正常；
+2. 电机：上电已自动注册 FL1/FR2/RR3/RL4；先 `ekf stop`（让出周期查询），再
+   `motor enable <id> 1`、`motor speed <id> 100` 看是否转动，`motor query <id>` 检查电压/电流/位置回传；
+   `can` 看 TEC/REC 是否正常；单轮方向可用 `bench motor <id> 60 1000`；
 3. 陀螺仪：`imu test` 验证解析器输出 +90°/1000dps；接好 USART2/U14 后用 `imu status`/`imu live 1000` 看真实帧；
    传感器一键验证用 `bench sensors 2000`；
-4. 插入卡后 `sdmount`、`sdinfo`、`sdtest`；
-5. 看屏幕是否出现 Mangguo UI（PA6 背光应被 `Board_Lcd_SetBacklight(1)` 拉高；PC4/PC5 接 DC/RST）；
-6. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S
+4. 定位：`ekf status` 看 EKF/纯里程计/陀螺仪/四轮速度电流；按 [Docs/Localization.md](../Docs/Localization.md)
+   标定轮向、X 手性、HWT101 yaw 方向、轮径/轮心距；`ekf start` 恢复任务；
+5. 插入卡后 `sdmount`、`sdinfo`、`sdtest`；
+6. 看屏幕是否出现 Mangguo UI（PA6 背光应被 `Board_Lcd_SetBacklight(1)` 拉高；PC4/PC5 接 DC/RST）；
+7. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S
    以及 PC4/PC5/PA6 是否与原理图一致；
-7. CAN1 实车联调前先确认总线引脚是 PD1(TX)/PD0(RX)，再用 `can` 看 TEC/REC 是否正常；
-8. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。
+8. CAN1 实车联调前先确认总线引脚是 PD1(TX)/PD0(RX)，再用 `can` 看 TEC/REC 是否正常；
+9. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。

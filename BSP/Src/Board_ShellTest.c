@@ -4,6 +4,7 @@
 #include "Board_Can.h"
 #include "Board_Flow.h"
 #include "Board_Imu.h"
+#include "Board_Motor.h"
 #include "shell.h"
 #include "main.h"
 #include "can.h"
@@ -14,18 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SHELL_MOTOR_SLOTS      4U
 #define SHELL_MOTOR_DEFAULT_RPM 600U
 #define SHELL_MOTOR_DEFAULT_ACC 10U
 #define SHELL_MOTOR_QUERY_WAIT_MS 50U
 
-typedef struct
-{
-    uint8_t used;
-    emm42_motor_t motor;
-} Shell_MotorSlot_t;
-
-static Shell_MotorSlot_t s_motor_slots[SHELL_MOTOR_SLOTS];
 static hwt101_t s_imu;
 
 // 解析十进制/十六进制整数；base=0 时支持 0x 前缀。
@@ -67,17 +60,11 @@ static int Shell_ParseHexByte(const char *text, uint8_t *value)
 
 static emm42_motor_t *Shell_MotorFind(long id)
 {
-    uint32_t i;
-
-    for (i = 0U; i < SHELL_MOTOR_SLOTS; i++)
+    if ((id <= 0) || (id > 255))
     {
-        if ((s_motor_slots[i].used != 0U) &&
-            (s_motor_slots[i].motor.id == (uint8_t)id))
-        {
-            return &s_motor_slots[i].motor;
-        }
+        return NULL;
     }
-    return NULL;
+    return Board_Motor_Find((uint8_t)id);
 }
 
 static void Shell_MotorUsage(Shell *shell)
@@ -120,16 +107,12 @@ static void Shell_MotorPrintSnapshot(Shell *shell, long id)
 
 static int Shell_MotorInit(Shell *shell, long id)
 {
-    uint32_t i;
-    emm42_motor_t *motor;
-
     if ((id <= 0) || (id > 255))
     {
         shellPrint(shell, "motor init: id must be 1..255\r\n");
         return -1;
     }
-    motor = Shell_MotorFind(id);
-    if (motor != NULL)
+    if (Shell_MotorFind(id) != NULL)
     {
         shellPrint(shell, "motor init: id=%ld already registered\r\n", id);
         return 0;
@@ -139,42 +122,29 @@ static int Shell_MotorInit(Shell *shell, long id)
         shellPrint(shell, "motor init: CAN1 not started\r\n");
         return -1;
     }
-    for (i = 0U; i < SHELL_MOTOR_SLOTS; i++)
+    if (Board_Motor_Register((uint8_t)id) != 0)
     {
-        if (s_motor_slots[i].used == 0U)
-        {
-            break;
-        }
-    }
-    if (i >= SHELL_MOTOR_SLOTS)
-    {
-        shellPrint(shell, "motor init: no free shell slot (%u)\r\n",
-                   (unsigned)SHELL_MOTOR_SLOTS);
+        shellPrint(shell, "motor init: no free slot (%u) or driver register failed\r\n",
+                   (unsigned)BOARD_MOTOR_COUNT);
         return -1;
     }
-    if (emm42_motor_init(&s_motor_slots[i].motor, &hcan1, (uint8_t)id) != 0)
-    {
-        shellPrint(shell, "motor init: driver register failed (id in use?)\r\n");
-        return -1;
-    }
-    s_motor_slots[i].used = 1U;
     shellPrint(shell, "motor id=%ld registered on CAN1\r\n", id);
     return 0;
 }
 
 static int Shell_MotorList(Shell *shell)
 {
-    uint32_t i;
+    uint32_t id;
     unsigned count = 0U;
 
-    for (i = 0U; i < SHELL_MOTOR_SLOTS; i++)
+    for (id = 1U; id <= 255U; id++)
     {
-        if (s_motor_slots[i].used != 0U)
+        emm42_motor_t *motor = Board_Motor_Find((uint8_t)id);
+        if (motor != NULL)
         {
-            shellPrint(shell, "slot=%u id=%u en=%u pos=%ld\r\n", (unsigned)i,
-                       (unsigned)s_motor_slots[i].motor.id,
-                       (unsigned)s_motor_slots[i].motor.is_enabled,
-                       (long)s_motor_slots[i].motor.real_position);
+            shellPrint(shell, "id=%u en=%u pos=%ld\r\n", (unsigned)motor->id,
+                       (unsigned)motor->is_enabled,
+                       (long)motor->real_position);
             count++;
         }
     }

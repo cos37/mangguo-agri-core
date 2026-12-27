@@ -5,6 +5,8 @@
 #include "Board_Flow.h"
 #include "Board_Imu.h"
 #include "Board_Can.h"
+#include "Board_Motor.h"
+#include "Board_Localization.h"
 #include "Board_Shell.h"
 #include "Board_Storage.h"
 #include "FreeRTOS.h"
@@ -40,6 +42,9 @@ void App_Init(void)
     emm42_motor_set_rx_notify(App_CanRxNotify, NULL);
     (void)Board_Can1_Start();
 
+    // 四轮 Emm42 共享实例：FL=1, FR=2, RR=3, RL=4；EKF 和 Shell 台架共用。
+    Board_Motor_Init();
+
     // The panel now shows only the static fat-fish logo on the healthy half;
     // LVGL/UI is intentionally not started. `logo` shell command can redraw it.
     result = xTaskCreate(App_LogoTask, "logo", APP_LOGO_TASK_STACK, NULL,
@@ -58,6 +63,9 @@ void App_Init(void)
 
     // HWT101 gyro on USART2 (PA2/PA3, U14), 115200 8N1.
     Board_Imu_Init();
+
+    // 100Hz 定位：四轮里程计 + HWT101 EKF（光流尚未接入）。
+    Board_Localization_Init();
 }
 
 static void App_CanRxNotify(void *context)

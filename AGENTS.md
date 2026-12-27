@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-26（Asia/Shanghai）
+- 最后更新：2026-12-27（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -14,7 +14,7 @@
 **芒果农芯 Mangguo AgriCore**：STM32F407VET6 智慧农装控制主板固件，参加
 「第十二届国际大学生智能农业装备创新大赛」B 类「芒果疏果机器人竞技」。当前固件 v0.1.0，
 处于 bring-up 阶段，主控已集成 FreeRTOS + LVGL + SDIO/FatFs + LetterShell +
-Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
+Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz 麦轮里程计/陀螺仪 EKF。
 
 - 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)
 - 硬件/软件结构、任务划分见上述 README；修改代码前务必读 [BSP/README.md](BSP/README.md) 的
@@ -64,7 +64,7 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 - 防抢跑：起跑命令前越线警告，抢跑两次判负。
 - 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
 
-## 4. 当前进度（2026-12-26）
+## 4. 当前进度（2026-12-27）
 
 - [x] 用户提供三阶段目标并创建本文件。
 - [x] 已熟悉工程结构、任务模型、BSP/驱动库、构建方式（2026-12-21）。
@@ -197,6 +197,23 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   - 验证：构建 `text 99852 / data 41092 / bss 46792`，无 warning；当前板子未连接
     （COM18/ST-Link 均未枚举），实机 `imu`/`bench` 结果待上板后补测；离线 `imu test/decode`
     与 `flow decode` 的解析逻辑已自测。
+- [x] 2026-12-27 **100Hz 麦轮里程计 + HWT101 EKF（光流未接）**：
+  - `Model/KF/inc/mecanum_ekf.h`、`src/mecanum_ekf.c`：纯 C99；X 型麦轮正/逆运动学、
+    中点积分里程计、6 状态 EKF `[x,y,yaw,vx,vy,omega]`；轮速 `[vx,vy,omega]` 与
+    HWT101 `omega/yaw` 作为测量（yaw ±π 包裹）；5.18 减速比/65536/轮径已含在换算里。
+  - `Board_Config.h`：增加车宽 0.20912 m、车长 0.1214 m、轮径 0.077 m、5.18、65536、
+    ID 映射（FL1/FR2/RR3/RL4）及轮向/陀螺仪方向符号宏（默认 +1，实车标定）。
+  - `Board_Motor`：4 个 Emm42 共享实例；`Board_ShellTest` 的 `motor`/`bench motor` 改为
+    共用，避免同一 ID 重复注册。`App_Init()` 启动 CAN 后注册 4 电机。
+  - `Board_Localization`：`ekf` 任务（prio 4、1024 字栈、100 Hz）；每周期发 4×（位置/速度/
+    电流）查询，最多等 3 ms；位置差→纯里程计，速度→EKF 轮速；HWT101→EKF 陀螺仪；
+    失败 100 ms 重试（无电机不卡周期）；互斥量发布快照；`ekf stop/start/reset`。
+  - `Board_ShellEkf`：`ekf status/reset/start/stop`；`Docs/Localization.md`。
+  - 主机仿真 `Model/KF/test/test_mecanum_ekf.c`（35 s，轮速噪声、左右 1% 打滑、陀螺偏置/
+    噪声、yaw 跨 ±π）：纯里程计 pos RMS **0.354 m**/yaw **11.80°**；纯陀螺 yaw **0.56°**；
+    EKF pos **0.0132 m**/yaw **0.14°**/v **0.011 m/s**（仿真，非实车）。
+  - 构建 `text 110100 / data 41092 / bss 46936`，无 warning；**实车未连，未做硬件验证**；
+    下一步按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -216,9 +233,9 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 99852、data 41092、bss 46792**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 新增 `imu` 任务（512 字）后预计约 12KB 空闲
-  （待上板 `heap` 确认；此前 14640 字节）。
+  **text 110100、data 41092、bss 46936**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 新增 `imu`（512 字）与 `ekf`（1024 字）任务后
+  预计空闲约 **7–8KB**（待上板 `heap` 确认；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
   （DWT CYCCNT 168MHz，`BSP/Src/Board_Perf.c`）；Shell `cpu [ms]`、`lograte [hz] [seconds]`。
   100Hz 64B 日志总 CPU busy 0.5%；500Hz 2.0%；空载 0.1%。
@@ -251,7 +268,7 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1/调用 `Board_Flow_Init()`/`Board_Imu_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
@@ -261,6 +278,10 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | [BSP/Src/Board_Imu.c](BSP/Src/Board_Imu.c) / [Board_Imu.h](BSP/Inc/Board_Imu.h) | HWT101 绑定 USART2（PA2/PA3，U14，115200）；RX ISR→StreamBuffer，`imu` 任务解析/快照；`USART2_IRQHandler` 在此 |
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
 | [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
+| [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；EKF 与 Shell 台架共用 |
+| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：4 电机查询 + HWT101 + 6 状态 EKF/纯里程计快照；CAN 失败 100ms 重试 |
+| [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
+| [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
 | [Docs/Logging.md](Docs/Logging.md) | 日志格式、API、Shell 命令、上板验证、SDIO DMA 收尾 4 word 根因与 PFCTRL 修复 |
 | [BSP/Src/Board_Lcd.c](BSP/Src/Board_Lcd.c) / [Board_Lvgl.c](BSP/Src/Board_Lvgl.c) | ST7735S SPI1 驱动（新板 DC=PC4、RST=PC5、BL=PA6，`Board_Lcd_SetBacklight()`）；当前 160×80 横屏（`BOARD_LCD_ROTATION=3`、MADCTL 0xA8），新增 `Board_Lcd_DrawImage/FillScreen` 等阻塞接口。`Board_Lvgl.c`/LVGL **当前停用**（无任务/无引用，链接器已移除）；旋转/竖屏布局由 `Board_Config.h` 的 `BOARD_LCD_ROTATION` 切换 |
@@ -272,8 +293,9 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 | [Drivers/Emm42](Drivers/Emm42/README.md) | Emm42 V5.0 CAN 驱动库，ISR 入队、任务解析、快照读取 |
 | [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3，U14)，已由 `Board_Imu` 绑定** |
 | [Docs/BenchTest.md](Docs/BenchTest.md) | 电机/传感器台架测试步骤、预期输出、结果记录表（HWT101/LC307/bench） |
+| [Docs/Localization.md](Docs/Localization.md) | EKF 数据流、参数、`ekf` 命令、实车标定顺序（轮向/X 手性/陀螺方向/轮径/轮心距） |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
-| [Model/KF](Model/KF/)、[Model/Lqr](Model/Lqr/) | 空目录，疑似为后续 Kalman/LQR 预留，待确认 |
+| [Model/Lqr](Model/Lqr/) | 空目录，为后续 LQR 预留，待确认 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |
 | [Test/led_blink](Test/led_blink/README.md) | **2026-12-25 核心板 bring-up 测试**：独立裸机 PC13=LED2 1Hz 闪烁（不依赖 HAL/FreeRTOS/LVGL），含 Makefile 与烧录说明 |
@@ -348,20 +370,22 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   安装高度、坐标系）、各传感器更新率、上电零位/校准流程。
 - 已确定：**HWT101 走 USART2（PA2/PA3）**；舵机走 TIM1 CH1~CH4（PE9/PE11/PE13/PE14）；
   CAN1=PD0/PD1、CAN2=PB12/PB13（见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md)）。
-- **已知机械参数（2026-12-26 用户提供）**：Emm42 电机输出加装 **5.18:1 减速器**；麦轮按
-  **X 型**（左前/右后同型号、右前/左后同型号）规划。Emm42 的 `real_speed`/`real_position`
-  是电机轴量（65536 counts/电机圈），轮端要除以 5.18：
+- **已知机械参数（2026-12-26/27 用户提供）**：Emm42 电机输出加装 **5.18:1 减速器**；麦轮按
+  **X 型**（左前/右后同型号、右前/左后同型号）规划；**车宽 20.912 cm、车长 12.14 cm、麦轮直径
+  7.7 cm**；**左前 ID=1、右前 ID=2、右后 ID=3、左后 ID=4**（CAN1）。Emm42 的
+  `real_speed`/`real_position` 是电机轴量（65536 counts/电机圈），轮端要除以 5.18：
   - `wheel_rpm = motor_rpm / 5.18`；
   - `v_wheel(m/s) = (motor_rpm / 5.18) × πD / 60`（D 为轮径，m）；
   - `Δs_wheel = (Δposition / 65536) / 5.18 × πD`；
   - 速度指令 `motor_rpm = wheel_rpm × 5.18`；
   - 电流是电机侧量，不能除以 5.18；轮端扭矩 ≈ 电机扭矩 × 5.18 × 减速器效率；
-  - 轮径/有效滚动半径、减速器效率、电机最高转速仍待确认。
+  - 车宽/车长暂按**轮心距**使用（`BOARD_TRACK_WIDTH_M=0.20912`、`BOARD_WHEELBASE_M=0.1214`），
+    若量的是外廓要重测；轮径/有效滚动半径、减速器效率、电机最高转速仍待实车标定。
   - CAN 查询时间不受减速比影响（仍为每电机 3 条查询，1 Mbps 约 0.6 ms/电机总线时间，
     4 电机约 2.4 ms，100 Hz 周期需批量发查询、异步收应答）。
-- EKF 草稿状态（待定）：`[x, y, yaw, vx, vy]`（可能加陀螺仪零偏和轮速比例因子）；
-  量测：轮式里程计（含滑移/打滑权重）、光流（对地速度）、HWT101（yaw/omega）；
-  地毯上特征变化、打滑和光流噪声变化需要门控/自适应协方差。
+- EKF 已实现（2026-12-27）：`[x, y, yaw, vx, vy, omega]`；轮速 `[vx,vy,omega]` +
+  HWT101 `omega/yaw` 测量；光流尚未接入。后续加光流 `[vx,vy]` 测量、打滑门控/自适应 R、
+  轮速比例因子/陀螺零偏，以及地毯测试。
 - LQR：建离散误差模型，控制 `vx, vy, w, yaw`；高速需要侧偏/打滑建模、前馈、
   输出限幅/抗积分饱和；与 EKF 状态估计闭环解耦。
 - 注意 `Model/` 下已有 `KF`、`Lqr` 空目录，可能用户希望把模型代码放那里。
@@ -415,9 +439,11 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
    （PFCTRL + 4-beat）；DWT run-time stats 实测 100Hz 总 CPU busy **0.5%**、500Hz **2.0%**；
    串口 115200 同速率（64B/条）约 56% 带宽/每帧阻塞 5.6ms。
 6. logo 素材、数据展示的具体内容与刷新率；屏幕是否仍是 0.96" 80×160。
-7. 麦克纳姆轮/编码器/光流计型号与安装、控制周期与最高速度（HWT101 串口已确定 USART2）；
-   已知 **5.18:1 减速器**、麦轮 X 型；仍需**轮径/有效滚动半径、减速器效率、电机最高转速**；
-   `Model/KF`、`Model/Lqr` 空目录的用途。
+7. 定位/机械：已给 **5.18:1 减速器、X 型麦轮、车宽 20.912 cm、车长 12.14 cm、轮径 7.7 cm、
+   ID FL1/FR2/RR3/RL4、HWT101 USART2**；EKF 已做。仍需实车确认：
+   - 车宽/车长量的是**轮心距**还是外廓；轮径的有效滚动半径；
+   - 各轮正转是否都向前、X 型手性、HWT101 yaw 正方向（`BOARD_WHEEL_SIGN_*`/`BOARD_IMU_*_SIGN`）；
+   - 减速器效率、电机最高转速；`Model/Lqr` 用途、控制周期/最高速度。
 8. K230 接口与对接文件格式；梳果机构电机、线绳臂动作时序；PB8/PB9 是否要用 TIM4 PWM
    （当前按 GPIO 开关配置）。
 9. 硬件风险待确认（详见 [Docs/HardwarePinout.md](Docs/HardwarePinout.md) 第 5 节）：
@@ -444,9 +470,10 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
 2. 阶段 1：日志工具函数 + CPU 占用实测已完成（`Board_Log` + `log`/`cpu`/`lograte`，见
    [Docs/Logging.md](Docs/Logging.md)）；下一步接入真实传感器数据、在 LQR/EKF 任务存在时复核
    100Hz 抖动；LVGL 显示待换屏恢复。
-3. 阶段 2：**先上板跑 `imu status`、`flow status`、`bench sensors 2000`、`bench motor <id> 60 1000`**
-   （步骤见 [Docs/BenchTest.md](Docs/BenchTest.md)）→ 接模块验证 LC307/HWT101 并标定 →
-   编码器/光流/陀螺仪接入与标定 → EKF → LQR 仿真/台架验证 → 实车验证（含地毯）。
+3. 阶段 2：**机器接上后先按 [Docs/Localization.md](Docs/Localization.md) 标定定位**：
+   `ekf stop` → 单轮 `bench motor` 方向 → X 手性 → HWT101 yaw 方向 → 轮径/轮心距 →
+   `ekf status` 看 EKF/纯里程计；同时跑 `imu status`、`flow status`、`bench sensors 2000`。
+   定位标定通过后再接 LC307 光流（加 `[vx,vy]` 测量/打滑 R）→ LQR 仿真/台架 → 实车（含地毯）。
 4. 阶段 3 K230 对接文件 → 预测梳果状态机 → 实车联调与安全验证。
 5. 每个阶段完成后更新本文件；重要决定写进「变更日志」。
 
@@ -603,3 +630,10 @@ Emm42 步进驱动 + HWT101 解析库 + LC307 光流驱动/接入。
   新增 [Docs/BenchTest.md](Docs/BenchTest.md)。构建 `text 99852 / data 41092 / bss 46792`，
   无 warning；主机侧 HWT101/LC307 解析样例通过（yaw=90、omega=1000、flow x=1 y=-2 q=245）。
   当前板子未连接（COM18/ST-Link 未枚举），`imu`/`bench` 实机结果待上板补测。
+- **2026-12-27（100Hz 麦轮里程计 + HWT101 EKF）**：新增 `Model/KF` 纯 C 6 状态 EKF + X 型
+  麦轮运动学/里程计、`Board_Motor`（4 电机共享）、`Board_Localization`（100 Hz 任务，配置
+  FL1/FR2/RR3/RL4、5.18、轮径 7.7 cm、车宽 20.912 cm/车长 12.14 cm 暂按轮心距）、
+  `Board_ShellEkf`（`ekf`）。主机仿真 35 s：纯里程计 pos/yaw RMS 0.354 m/11.80°，
+  纯陀螺 yaw 0.56°，EKF 0.0132 m/0.14°（仿真非实车）。构建
+  `text 110100 / data 41092 / bss 46936`，无 warning；机器未连，实车标定/验证待做；
+  光流尚未接入。新增 [Docs/Localization.md](Docs/Localization.md)。
