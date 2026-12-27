@@ -11,4 +11,4 @@ SMOKE PASS: raw hex bytes sent
 SMOKE PASS: raw bytes executed as command
 SMOKE PASS: timestamped RX/TX log written
 SMOKE RESULT: PASS
-SMOKE LOG: # Mangguo SerialShell log | # started: 2026-12-27 18:29:27.815 | # mode: MOCK (no serial)
+SMOKE LOG: # Mangguo SerialShell log | # started: 2026-12-27 21:46:54.964 | # mode: MOCK (no serial)

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -128,6 +129,17 @@ class RealStartupTests(UIBase):
         app._focus_terminal()
         self.root.update()
         self.assertIs(self.root.focus_get(), app.text)
+
+    def test_focus_after_map_in_real_mode_without_opening_port(self):
+        app = self.app
+        self.root.focus_force()
+        self.root.update()
+        app._on_window_map(SimpleNamespace(widget=self.root))
+        self.pump(0.25)
+        self.assertIs(self.root.focus_get(), app.text)
+        # 真实模式仍未连接、未创建 SerialLink（绝不触碰 COM8）
+        self.assertFalse(app.connected)
+        self.assertIsNone(app.link)
 
     def test_disconnected_keys_are_not_buffered_or_sent(self):
         app = self.app
@@ -349,6 +361,187 @@ class MockUITests(UIBase):
         self.assertEqual(app.connect_btn.cget("text"), "断开演示")
         app._focus_terminal()
         self.root.update()
+        self.assertIs(self.root.focus_get(), app.text)
+
+
+WIN = sys.platform.startswith("win")
+# Windows Tk 把 NumLock 映射为 Mod1Mask(0x8)：NumLock 打开时真实 KeyPress 的 state 都带 0x8。
+# 这里用真实的 state 值生成事件，复现用户现场（NumLock 默认开启）；非 Windows 用 0。
+NUM_LOCK_STATE = 0x8 if WIN else 0
+
+
+class KeyboardCaptureRegressionTests(UIBase):
+    """2026-12-27 用户反馈“不捕捉键盘输入”的回归测试。
+
+    根因一：Windows Tk 的 NumLock 位 0x8 曾被 keymap.ALT_MASK 当成 Alt，真实按键全部被吞；
+    根因二：点击按钮/禁用控件或窗口激活后焦点可能落到按钮/root/None，而 <KeyPress> 只绑在
+            Text 上，后续按键丢失。这里用真实 state=0x8 的 Tk KeyPress 事件与焦点场景覆盖。
+    """
+
+    mock_mode = True
+
+    def setUp(self):
+        super(KeyboardCaptureRegressionTests, self).setUp()
+        self.pump(0.2)  # 等启动后的延迟聚焦（after 80ms）
+
+    def gen_key(self, keysym, state=None, widget=None):
+        target = self.app.text if widget is None else widget
+        target.event_generate("<KeyPress>", keysym=keysym,
+                              state=NUM_LOCK_STATE if state is None else state)
+        self.pump(0.08)
+
+    def test_startup_focus_is_terminal_and_text_stays_disabled(self):
+        app = self.app
+        self.assertIs(self.root.focus_get(), app.text)
+        self.assertEqual(str(app.text.cget("state")), "disabled")
+        self.assertIn("letter:/$", app.terminal.text())
+
+    @unittest.skipUnless(WIN, "NumLock -> Mod1(0x8) mapping is Windows Tk specific")
+    def test_real_key_events_with_numlock_on_are_sent(self):
+        app = self.app
+        # 真实事件里 plain a 的 state=8（NumLock 开），修复前被当成 Alt 全部忽略
+        for ch in "help":
+            self.gen_key(ch)
+        self.assertEqual(app.link.sent, [b"h", b"e", b"l", b"p"])
+        self.assertIn("letter:/$ help", self.last_line())
+        # 功能键在 state=8 下也必须发送正确的 LetterShell 字节
+        cases = [
+            ("Tab", b"\x09"),
+            ("BackSpace", b"\x7f"),
+            ("Delete", b"\x1b[3~"),
+            ("Left", b"\x1b[D"),
+            ("Right", b"\x1b[C"),
+            ("Up", b"\x1b[A"),
+            ("Down", b"\x1b[B"),
+            ("Home", keymap.HOME_SEQ),
+            ("End", keymap.END_SEQ),
+            ("Return", b"\r"),
+        ]
+        for keysym, expected in cases:
+            self.gen_key(keysym)
+            self.assertEqual(app.link.sent[-1], expected, keysym)
+        # 没有被误报为 Alt；没有 CRLF；焦点仍在终端；Text 仍是 disabled（无本地插入）
+        self.assertNotIn("Alt", app.notice_label.cget("text"))
+        self.assertNotIn(b"\r\n", b"".join(app.link.sent))
+        self.assertIs(self.root.focus_get(), app.text)
+        self.assertEqual(str(app.text.cget("state")), "disabled")
+
+    @unittest.skipUnless(WIN, "NumLock -> Mod1(0x8) mapping is Windows Tk specific")
+    def test_ctrl_combinations_with_numlock_on(self):
+        app = self.app
+        self.type_text("abc")
+        # Ctrl+C（state = NumLock 0x8 | Control 0x4）：无选区 -> 取消当前行
+        self.gen_key("c", state=8 | keymap.CONTROL_MASK)
+        self.assertEqual(app.link.sent[-1], keymap.CANCEL_LINE_SEQ)
+        self.assertEqual(app.link.shell.buffer, [])
+        # Ctrl+A 全选：不发送
+        before = list(app.link.sent)
+        self.gen_key("a", state=8 | keymap.CONTROL_MASK)
+        self.assertTrue(app.text.tag_ranges("sel"))
+        self.assertEqual(app.link.sent, before)
+        # Ctrl+V 粘贴：CRLF 归一为 CR 再发送
+        self.root.clipboard_clear()
+        self.root.clipboard_append("heap\r\n")
+        self.root.update()
+        self.gen_key("v", state=8 | keymap.CONTROL_MASK)
+        self.assertIn(b"heap\r", app.link.sent)
+        self.assertNotIn(b"\r\n", b"".join(app.link.sent))
+        # Ctrl+L 本地清屏：不发送 0x0C
+        before = list(app.link.sent)
+        self.gen_key("l", state=8 | keymap.CONTROL_MASK)
+        self.assertEqual(app.terminal.text(), "")
+        self.assertEqual(app.link.sent, before)
+        self.assertNotIn(b"\x0c", b"".join(app.link.sent))
+
+    def test_window_key_fallback_when_focus_on_button_or_root(self):
+        app = self.app
+        # 1) 焦点在按钮上（旧代码点击“复制”无选区后就是这种状态）：窗口级绑定兜底
+        app.copy_btn.focus_set()
+        self.root.update()
+        self.assertIs(self.root.focus_get(), app.copy_btn)
+        before = list(app.link.sent)
+        app.copy_btn.event_generate("<KeyPress>", keysym="q", state=NUM_LOCK_STATE)
+        self.pump(0.1)
+        self.assertEqual(app.link.sent, before + [b"q"])
+        self.assertIs(self.root.focus_get(), app.text)
+        # 2) 事件直接落在 root 上（点击禁用控件后焦点可能是 root）：同样兜底
+        before = list(app.link.sent)
+        self.root.event_generate("<KeyPress>", keysym="z", state=NUM_LOCK_STATE)
+        self.pump(0.1)
+        self.assertEqual(app.link.sent, before + [b"z"])
+        self.assertIs(self.root.focus_get(), app.text)
+        # 3) 焦点在按钮时，点击主窗口非输入区域后立即回到终端
+        for widget in (app.copy_btn, app.focus_label, app.term_frame):
+            app.copy_btn.focus_set()
+            self.root.update()
+            self.assertIs(self.root.focus_get(), app.copy_btn)
+            widget.event_generate("<Button-1>", x=3, y=3)
+            self.pump(0.1)
+            self.assertIs(self.root.focus_get(), app.text, "click %r" % widget)
+
+    def test_editable_port_combobox_is_not_hijacked(self):
+        app = self.app
+        app.port_combo.configure(state="normal")
+        app.port_combo.focus_force()
+        self.root.update()
+        self.assertIs(self.root.focus_get(), app.port_combo)
+        before = list(app.link.sent)
+        app.port_combo.event_generate("<KeyPress>", keysym="1", state=NUM_LOCK_STATE)
+        self.pump(0.15)
+        # 用户可能正在手输 COM 号：按键不发给 MCU，焦点也不被抢回终端
+        self.assertEqual(app.link.sent, before)
+        self.assertIs(self.root.focus_get(), app.port_combo)
+
+    def test_raw_dialog_input_not_sent_and_focus_restored(self):
+        app = self.app
+        app._open_raw_dialog()
+        self.pump(0.25)
+        raw = app._raw_win
+        self.assertIsNotNone(raw)
+        entry = None
+        stack = list(raw.winfo_children())
+        while stack:
+            widget = stack.pop()
+            stack.extend(widget.winfo_children())
+            if widget.winfo_class() == "TEntry":
+                entry = widget
+                break
+        self.assertIsNotNone(entry, "raw dialog entry not found")
+        entry.focus_set()
+        self.root.update()
+        before = list(app.link.sent)
+        entry.event_generate("<KeyPress>", keysym="a", state=NUM_LOCK_STATE)
+        self.pump(0.1)
+        self.assertEqual(app.link.sent, before)  # 对话框输入只进 Entry，不发给 MCU
+        self.assertEqual(entry.get(), "a")
+        # Esc 关闭对话框：焦点回终端，键盘恢复发送
+        raw.event_generate("<Escape>")
+        self.pump(0.3)
+        self.assertIsNone(app._raw_win)
+        self.assertIs(self.root.focus_get(), app.text)
+        before = list(app.link.sent)
+        app.text.event_generate("<KeyPress>", keysym="b", state=NUM_LOCK_STATE)
+        self.pump(0.1)
+        self.assertEqual(app.link.sent, before + [b"b"])
+
+    def test_window_activation_and_map_restore_focus(self):
+        app = self.app
+        # 窗口重新激活（FocusIn on root）：焦点在按钮上不打扰，在 root/None 时回终端
+        app.copy_btn.focus_set()
+        self.root.update()
+        app._on_window_focus_in(SimpleNamespace(widget=app.root))
+        self.pump(0.15)
+        self.assertIs(self.root.focus_get(), app.copy_btn)
+        app.root.focus_set()
+        self.root.update()
+        app._on_window_focus_in(SimpleNamespace(widget=app.root))
+        self.pump(0.2)
+        self.assertIs(self.root.focus_get(), app.text)
+        # 窗口映射后重新延迟聚焦
+        app.copy_btn.focus_set()
+        self.root.update()
+        app._on_window_map(SimpleNamespace(widget=app.root))
+        self.pump(0.2)
         self.assertIs(self.root.focus_get(), app.text)
 
 

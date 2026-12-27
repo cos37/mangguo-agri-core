@@ -169,6 +169,7 @@ class SerialShellApp(object):
         self._logging = False
         self._notice_job = None
         self._poll_job = None
+        self._focus_job = None
         self._closed = False
         self._closing = False
         self._help_win = None
@@ -192,6 +193,8 @@ class SerialShellApp(object):
         self._refresh_ports(initial=True)
         self._schedule_poll()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        # 启动后延迟聚焦（窗口真正映射后再抢一次焦点），避免焦点停在根窗口/标题栏。
+        self._schedule_initial_focus()
 
         if self.mock_mode:
             self.root.after(20, self._connect)
@@ -211,6 +214,13 @@ class SerialShellApp(object):
         except Exception:
             pass
         self.root.bind("<F1>", lambda _e: self._show_help())
+        # 窗口级兜底：焦点在 root/按钮/标签/滚动条/禁用控件上时也捕获按键，
+        # 点击主窗口非输入区域后把焦点带回终端。对话框在独立 Toplevel 中，
+        # 不会触发这里的绑定，因此不会干扰“原始字节”输入框。
+        self.root.bind("<KeyPress>", self._on_window_key, add="+")
+        self.root.bind("<Button-1>", self._on_window_click, add="+")
+        self.root.bind("<Map>", self._on_window_map, add="+")
+        self.root.bind("<FocusIn>", self._on_window_focus_in, add="+")
 
     def _setup_style(self):
         style = ttk.Style(self.root)
@@ -401,6 +411,9 @@ class SerialShellApp(object):
         self.term_frame = tk.Frame(self.root, bg=BORDER, highlightthickness=1,
                                    highlightbackground=BORDER)
         self.term_frame.pack(side="top", fill="both", expand=True, padx=12, pady=(0, 8))
+        # Text 始终 disabled：只显示设备回显/选择文本，绝不让 Tk 在本地插入字符。
+        # 键盘捕获靠 Text 自身的 <KeyPress> 绑定 + 窗口级 <KeyPress> 兜底，
+        # 不依赖 Text 可编辑；真实按键（NumLock 开/关、焦点在按钮或 root 上）都要能发送。
         self.text = tk.Text(
             self.term_frame, wrap="none", state="disabled", bg=TERM_BG, fg=TERM_FG,
             font=FONT_MONO, insertwidth=0, relief="flat", bd=0, highlightthickness=0,
@@ -439,6 +452,7 @@ class SerialShellApp(object):
         self._context_menu.add_command(label="开始/停止日志", command=self._toggle_logging)
         self._context_menu.add_command(label="打开日志目录", command=self._open_log_dir)
 
+        self._tune_focus_traversal()
         self._focus_terminal()
 
     # ------------------------------------------------------------------ ports
@@ -765,11 +779,127 @@ class SerialShellApp(object):
             self.notice_label.configure(text="就绪", fg=MUTED)
 
     # ------------------------------------------------------------------- focus
-    def _focus_terminal(self):
+    def _focus_terminal(self, force=False):
+        """把键盘焦点放回终端显示区（Text 保持 disabled，只接收按键、不插入字符）。"""
+        if self._closed:
+            return
         try:
-            self.text.focus_set()
+            if force:
+                self.text.focus_force()
+            else:
+                self.text.focus_set()
         except Exception:
             pass
+
+    def _schedule_initial_focus(self):
+        if self._closed:
+            return
+        if self._focus_job is not None:
+            try:
+                self.root.after_cancel(self._focus_job)
+            except Exception:
+                pass
+            self._focus_job = None
+        self._focus_job = self.root.after(80, self._initial_focus)
+
+    def _initial_focus(self):
+        """窗口映射/首次显示后确保终端拿到焦点（避免焦点停在根窗口或标题栏）。"""
+        self._focus_job = None
+        if self._closed:
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._focus_terminal(force=True)
+
+    def _on_window_map(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return None
+        if hasattr(self, "text"):
+            self._schedule_initial_focus()
+        return None
+
+    def _on_window_focus_in(self, event=None):
+        """窗口重新激活时：若 Tk 焦点停在根窗口/已丢失，则自动回到终端。"""
+        if event is not None and event.widget is not self.root:
+            return None
+        try:
+            self.root.after_idle(self._restore_focus_if_needed)
+        except Exception:
+            pass
+        return None
+
+    def _restore_focus_if_needed(self):
+        if self._closed:
+            return
+        try:
+            focus = self.root.focus_get()
+        except (KeyError, tk.TclError):
+            focus = None
+        if focus is None or focus is self.root:
+            self._focus_terminal()
+
+    def _on_window_click(self, event):
+        """点击主窗口任意非输入区域后把焦点还给终端。
+
+        实测：点击“复制”（无选区）会把焦点留在按钮上；点击禁用控件会把焦点
+        丢到 root/None——之后 <KeyPress> 只绑在 Text 上就再也收不到按键。
+        端口/波特率下拉框在可编辑状态下是例外（用户可能正在手输 COM 号）。
+        """
+        widget = getattr(event, "widget", None)
+        if widget in (self.port_combo, self.baud_combo):
+            try:
+                if str(widget.cget("state")) != "disabled":
+                    return None
+            except Exception:
+                pass
+        try:
+            if widget is not None and widget.winfo_toplevel() is not self.root:
+                return None
+        except Exception:
+            return None
+        self._focus_terminal()
+        return None
+
+    def _event_is_for_input(self, event):
+        """按键是否应交给可编辑控件（端口/波特率/对话框输入框），而不是发给 MCU。"""
+        widget = getattr(event, "widget", None)
+        if widget in (self.port_combo, self.baud_combo):
+            return True
+        try:
+            if widget is not None and widget.winfo_toplevel() is not self.root:
+                return True
+        except Exception:
+            return True
+        return False
+
+    def _on_window_key(self, event):
+        """窗口级按键兜底：焦点在 root/按钮/标签/滚动条/禁用控件上时仍捕获并发送。"""
+        if event.widget is self.text:
+            return None
+        if self._event_is_for_input(event):
+            return None
+        self._on_key(event)
+        self._focus_terminal()
+        return "break"
+
+    def _tune_focus_traversal(self):
+        """主窗口按钮/勾选框/下拉框/滚动条不参与 Tab 焦点遍历，避免 Tab 把焦点带离终端。"""
+        stack = list(self.root.winfo_children())
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, tk.Toplevel):
+                continue
+            stack.extend(widget.winfo_children())
+            if widget is self.text:
+                continue
+            if widget.winfo_class() in ("TButton", "TCheckbutton", "TCombobox", "TScrollbar"):
+                try:
+                    widget.configure(takefocus=0)
+                except tk.TclError:
+                    pass
 
     def _on_focus_in(self, _event=None):
         self.term_frame.configure(highlightbackground=ACCENT)
@@ -1268,7 +1398,7 @@ class SerialShellApp(object):
             return
         self._closed = True
         self._closing = True
-        for job in (self._poll_job, self._notice_job):
+        for job in (self._poll_job, self._notice_job, self._focus_job):
             if job is not None:
                 try:
                     self.root.after_cancel(job)
@@ -1276,6 +1406,7 @@ class SerialShellApp(object):
                     pass
         self._poll_job = None
         self._notice_job = None
+        self._focus_job = None
         self._stop_logging(quiet=True)
         link = self.link
         self.link = None

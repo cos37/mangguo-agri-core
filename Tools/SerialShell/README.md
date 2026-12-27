@@ -3,9 +3,10 @@
 给 Mangguo AgriCore（STM32F407VET6 + LetterShell 3.2.4）用的 Windows 小软件：**按一个键就立刻把该键发给 MCU**，不再等 Enter；完整使用 LetterShell 的 Tab 补全、Del/Backspace、左右移动、上下历史，同时把设备回显、ANSI 清屏/颜色安全地显示出来。
 
 > 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
-> 本工具所有文件都在 `Tools/SerialShell/` 下，未修改工程其他文件。
-> **开发阶段没有打开 COM8、没有操作任何真实串口硬件**；测试使用内置 Mock 与 pyserial `loop://` 回环。
-> 交付后主智能体已在真实 COM8 上补测 Delete/Tab（见第 11 节）；完整 GUI 真机联调仍建议按第 6 节清单由用户过一遍。
+> 本工具所有文件都在 `Tools/SerialShell/` 下，未修改工程其他文件（BSP/固件/`Board_Control`/`Board_Motor` 均未动）。
+> 开发阶段测试使用内置 Mock 与 pyserial `loop://` 回环；交付后在真实 COM8 上补测过 Delete/Tab（第 11 节），
+> **2026-12-27 修复“不捕捉键盘输入”后**又做了焦点/NumLock 回归与真实 COM8 的 `help`/Tab 验证（第 11.1 节）。
+> 软件仍不会自动打开串口，也不会烧录固件。
 
 ![界面截图（Mock 演示模式）](docs/screenshot.png)
 
@@ -129,6 +130,14 @@ py -3 -m pip install --target Tools\SerialShell\vendor pyserial
 
 组合键动作在 `keymap.py` 中集中定义；`tests/test_keymap_terminal.py` 与 `tests/test_ui.py` 用真实 Tk `<KeyPress>` 事件验证发送字节。
 
+### 3.2.1 焦点、NumLock 与中文输入法（2026-12-27 键盘修复）
+
+- **NumLock 开/关都可以**：旧版把 Windows Tk 的 NumLock 状态位（`state` 的 `0x8`）误当成 Alt，NumLock 开启时每个真实按键都会被吞掉（状态栏提示“Alt 组合键未映射（不发送）”）。现已改为 Windows 上只把 `0x20000` 当 Alt。详见第 11.1 节与 `keymap.py` 文件头。
+- **焦点**：启动后约 80 ms 自动把焦点放到终端；点击主窗口任意非输入区域（按钮/标签/滚动条/禁用控件）都会把焦点带回终端；焦点停在 root/按钮上时窗口级 `<KeyPress>` 兜底仍会捕获并发送；窗口重新激活时若焦点丢失也会恢复。终端显示区始终是 `disabled`，只显示设备回显和选择文本，绝不会被本地键入字符污染。
+- **端口/波特率下拉框例外**：它们可编辑（可手输 COM 号），在可编辑状态下点击后焦点留在输入框里，此时键入用于编辑端口，不会发给 MCU；按 Enter 或点回终端后恢复直通。连接后下拉框变灰，点击它会自动回焦终端。
+- **中文输入法**：输入法处于**中文模式**时，按键会先被输入法组合（状态栏提示“输入法正在组合输入…”），请按 Shift 切到英文输入法后再输 LetterShell 命令；IME 提交后的字符（含中文）仍按 UTF-8 发送。粘贴/“原始字节”对话框不受输入法影响。
+- **对话框**：F1 帮助和“原始字节…”是独立 Toplevel，键盘不会误发给 MCU；关闭后焦点自动回终端。
+
 ### 3.3 复制 / 粘贴 / 清屏 / 日志 / 原始字节
 
 - **复制**：鼠标左键拖动选择输出文本（选择不要求终端有焦点），按 `Ctrl+C` 或点“复制”；`Ctrl+A` 全选；`Esc` 取消选区。
@@ -219,38 +228,35 @@ py -3 -m pip install --target Tools\SerialShell\vendor pyserial
 
 完整命令、原始输出与逐项映射见 [TEST_REPORT.md](TEST_REPORT.md)。测试脚本全部在 `tests/` 下。
 
-### 已运行的验证（本机，2026-12-27）
+### 已运行的验证（本机，2026-12-27；含键盘修复回归）
 
 | 验证 | 命令 | 结果 |
 | --- | --- | --- |
 | 启动 smoke（经 `.bat`，Mock，不开串口） | `start_serial_shell.bat --smoke-test` | **exit 0**；12 项 SMOKE PASS，见 `docs/smoke.log` |
-| 全部 Python 测试（经 `.bat`） | `run_tests.bat` | **exit 0**；`Ran 49 tests ... OK`，`SUMMARY: run=49 failures=0 errors=0 skipped=0`，见 `docs/test_output.log` |
-| 按键映射单测 | `test_keymap_terminal.py` | 33 项通过：字节、修饰键、Ctrl/Alt、Home/End、取消行序列、原始字节解析、ANSI 解析/清屏/颜色/历史/UTF-8 分片 |
-| 真实 Tk 事件 + Mock UI | `test_ui.py` | 11 项通过：真实 `<KeyPress-Tab/Delete/BackSpace/Left/Up/Return>` 发送字节、无本地双回显、Delete 行中删除、历史、Ctrl+C 取消行、Ctrl+L 本地清屏、Home/End、复制/粘贴/全选、日志、原始字节、断开/重连、真实模式不自动连接、启动 smoke |
+| 全部 Python 测试（经 `.bat`） | `run_tests.bat` | **exit 0**；`Ran 59 tests ... OK`，`SUMMARY: run=59 failures=0 errors=0 skipped=0`，见 `docs/test_output.log` |
+| 按键映射单测 | `test_keymap_terminal.py` | **35 项**通过：字节、修饰键、Ctrl/Alt、Home/End、取消行序列、原始字节解析、ANSI 解析/清屏/颜色/历史/UTF-8 分片；**新增 NumLock（state=8）下全部按键/功能键/Ctrl 组合仍发送、IME 提交字符优先于异常 keysym、`??` 组合键提示** |
+| 真实 Tk 事件 + Mock UI | `test_ui.py` | **19 项**通过：真实 `<KeyPress-Tab/Delete/BackSpace/Left/Up/Return>` 发送字节、无本地双回显、Delete 行中删除、历史、Ctrl+C 取消行、Ctrl+L 本地清屏、Home/End、复制/粘贴/全选、日志、原始字节、断开/重连、真实模式不自动连接、启动 smoke；**新增键盘捕获回归 8 项**：state=8 真实按键→字节、Ctrl 组合、按钮/root 焦点兜底、点击回焦、可编辑端口下拉不劫持、原始字节对话框隔离、窗口 FocusIn/Map 聚焦、真实模式映射后聚焦（不碰 COM8） |
 | pyserial `loop://` 回环 | `test_serial_loopback.py` | 5 项通过：`hello` 与 `ESC[3~\r\t\x7f\x00\xff` 原样回环、DTR/RTS 控制、非法参数、未连接发送、端口只读枚举 |
 | 真实模式启动（不连接） | `test_ui.py::RealStartupTests` | 通过：默认 COM8/115200/8N1、DTR/RTS 关、未连接、无 `SerialLink` 实例、按键不缓存；带 `--no-port-scan`，不触碰 COM8 |
+| 真实键鼠注入（Mock 链路，手动） | 见 TEST_REPORT 第 5 节 | 修复后 NumLock 开、真实 `SendInput`+鼠标点击：`help`、Tab/BackSpace/Delete/方向键/Home/End、Ctrl+C、点击“复制”/禁用控件后输入、root 兜底均发送正确字节（外部窗口抢前台/串键的说明见 TEST_REPORT；Enter 以确定性回归与 COM8 smoke 为准） |
+| 真实 COM8 只读 smoke（手动） | `SerialLink` / 真实 GUI 事件 | 修复后 COM8/115200：`\r`→`letter:/$ `；`help\r`→`Command List:`（1775 B）；GUI 中 state=8 的 `help`+Enter、`hel`+Tab+Enter 均得到 Command List；测试后端口已关闭 |
 
-**测试环境**：Windows，Python 3.9.13（64-bit）+ Tk 8.6 + pyserial 3.5。Python 3.7.4 仅确认可导入 Tk 与 `vendor/serial`，**完整 smoke 在 3.7 上曾挂起未退出**（详见 TEST_REPORT），请优先使用 `py -3`（本机为 3.9）；`start_serial_shell.bat` 也是先尝试 `py -3`。测试只使用 `MockShellLink`、pyserial `loop://` 虚拟串口和（真实模式启动测试的）无串口枚举路径；**没有打开 COM8 或任何真实 COM 口**。
+**测试环境**：Windows，Python 3.9.13（64-bit）+ Tk 8.6.12 + pyserial 3.5。Python 3.7.4 仅确认可导入 Tk 与 `vendor/serial`，**完整 smoke 在 3.7 上曾挂起未退出**（详见 TEST_REPORT），请优先使用 `py -3`（本机为 3.9）；`start_serial_shell.bat` 也是先尝试 `py -3`。**自动化测试只使用** `MockShellLink`、pyserial `loop://` 虚拟串口与真实模式的无串口启动路径，不打开 COM8；真实 COM8 验证是单独的短时只读 smoke（发送 `help`/`hel` 后立即关闭），**没有杀占用进程、没有强制占用、没有烧录固件、没有改 BSP/固件**。
 
-### 尚未验证（需要真实 COM8 时补测）
+### 仍需用户人工确认的部分
 
-- **未做真实 COM8/真机 LetterShell 收发测试**：按任务约束，主智能体正在用 COM8 做 EKF/电机测试，本客户端**没有打开 COM8**。因此以下内容属于“按源码核对 + Mock 验证”，不是实机观测：
-  - 实际 COM8 的 DTR/RTS 电气效果；
-  - 真机 Tab 补全输出、Delete/方向键回显画面与 Mock 的逐字节一致性；
-  - 真机 `clear`、`help`、`ekf status` 等实际输出排版；
-  - USB 拔出/重插、驱动异常断开时的恢复行为（代码有错误事件与提示，仅 loopback/Mock 验证）。
-- 真机验证清单（等 COM8 释放后，由用户/主智能体执行）：
-  1. 打开 `start_serial_shell.bat`，确认 COM8/115200/8N1，先不要点连接，确认没有自动占用（阅读 `docs` 或观察主智能体测试不中断）；
-  2. 点连接，按 Enter 看到 `letter:/$`；
-  3. 输入 `ek` + Tab → 应补成 `ekf`；输入 ` status` + Enter → 应显示 EKF 状态；
-  4. 输入 `helpx`，← 一次，Delete → 应删掉 `x`；Enter → 应执行 `help`；
-  5. 输入 `heap`、`help` 回车后，按 ↑ 两次应出现 `heap`；←/→ 移动光标；
-  6. 输入一串字符后 Ctrl+C → 应清空当前行、不出现 `Command not Found`；再输入 `heap` Enter 应正常；
-  7. 执行 `clear` → 干净清屏并出现提示符；本地“清屏”按钮与 Ctrl+L 不改变 MCU 行缓冲；
-  8. 勾选/取消 DTR/RTS 观察是否影响板子（若影响复位，保持关闭）；
-  9. 开始日志，执行几条命令，停止后检查 `logs/serial_*.log` 时间戳与 RX/TX；
-  10. 用鼠标选中输出 → Ctrl+C 复制 → 粘到记事本核对；Ctrl+V 粘贴 `heap` 应执行。
-- 真机若发现与本 README 不一致，请以真机为准并反馈；按键映射集中在 `keymap.py`，可一处调整。
+- 真实物理键盘在您的桌面会话下的最终观感（自动化注入已覆盖核心路径；物理键盘 + 中文输入法组合行为建议实际按一遍）。
+- 中文输入法处于**中文模式**时的组合/候选窗口行为（这是输入法本身行为；命令输入时按 Shift 切英文，见 3.2.1 节）。
+- 真机 `clear`、`ekf status` 等实际输出排版；DTR/RTS 电气效果；USB 热拔插/驱动异常断开恢复（仅 loopback/Mock 验证）。
+- 真机验证清单（COM8 空闲时）：
+  1. **关闭旧的 SerialShell 窗口/进程**，重新双击 `start_serial_shell.bat`（旧进程不会热更新）；
+  2. 确认状态栏为“输入已聚焦”；直接输 `help` 回车 → 应出现 Command List（NumLock 开/关都应正常）；
+  3. 输入 `ek` + Tab → 补成 `ekf`；` status` + Enter → 显示 EKF 状态；
+  4. 输入 `helpx`，← 一次，Delete → 删 `x`；Enter → 执行 `help`；
+  5. 点击“复制”（即使没有选区）、状态栏、禁用控件、端口下拉（连接后变灰）后再打字 → 仍应直通；
+  6. 打开“原始字节…”输入 `0D` 回车发送；在输入框里打字不应发给 MCU；Esc 关闭后焦点回终端；
+  7. 输入一串字符后 Ctrl+C → 清空当前行；执行 `clear` → 干净清屏；日志、复制/粘贴按 3.3 节核对。
+- 真机若发现与本 README 不一致，请以真机为准并反馈；按键映射集中在 `keymap.py`，焦点/绑定逻辑集中在 `serial_shell.py` 的“focus”节。
 
 ### 复现测试
 
@@ -271,7 +277,7 @@ py -3 -m unittest tests.test_ui tests.test_keymap_terminal tests.test_serial_loo
 
 ## 7. 已知限制与注意事项
 
-1. **不要和主智能体的 COM8 测试同时打开 COM8**。本软件不自动连接；但一旦手动点“连接”，会与占用 COM8 的程序冲突。当前交付未使用 COM8。
+1. **不要和主智能体的 COM8 测试同时打开 COM8**。本软件不自动连接；但一旦手动点“连接”，会与占用 COM8 的程序冲突。若打开失败，先关闭占用程序（本软件不会杀进程/抢占）；2026-12-27 的真机 smoke 是在确认 COM8 空闲后短时只读执行并立即关闭的。
 2. **Ctrl+C 与“复制”共用**：有文本选区时 Ctrl+C 复制；想取消当前行，先按 Esc 取消选区（或直接点一下终端空白处）再 Ctrl+C。想强制复制可 Ctrl+Shift+C。这是 GUI 终端常见折中。
 3. **Ctrl+C 取消行是客户端模拟**（`Home + 90×Delete`），不是原生 `0x03`；在 115200 下会发送约 630 字节并触发设备重绘，长行可能看到短暂刷写，属于正常现象；空行时也是安全无操作。
 4. **Home/End 用 90 次方向键模拟**，在 115200 下约 270 字节；如果设备端有人为插入超过 84 字符的非法状态，可能不能完全到头。
@@ -291,6 +297,7 @@ py -3 -m unittest tests.test_ui tests.test_keymap_terminal tests.test_serial_loo
 18. **未实现**：多标签/多端口同时连接、XMODEM/ZMODEM、发送文件、自动重连、时间戳显示在终端（日志有）、主题切换、自定义字体/字号的界面选项、命令历史本地持久化、快捷键自定义。按“先保证可用”原则，这些留作后续增强。
 19. **刷新/枚举**：启动时调用 `comports()` 只读枚举（不打开端口）；如果连只读枚举也不想发生，可加 `--no-port-scan`。默认下拉会保留 `COM8` 即使当前未检测到（便于排障），但会用“未检测到该端口”提示。
 20. **Python 版本**：完整测试/启动 smoke 在 **Python 3.9.13** 上通过；Python 3.7.4 仅确认 Tk 窗口与 `vendor/serial` 可导入，完整 `--smoke-test` 曾在 3.7 上挂起（>90 s 未退出，原因未定位）。启动脚本优先选 `py -3`；若机器上 `py -3` 不存在而只有 3.7，建议安装 Python 3.9+，或先用 `--mock` 观察是否是同一问题并反馈。不要用 32 位 3.7 作为首选运行环境。
+21. **键盘焦点 / NumLock / 输入法**：NumLock 开/关均已支持；点击主窗口非输入区域会把焦点带回终端，但**可编辑的端口/波特率下拉框**在编辑状态下会接收键入（不发给 MCU），按 Enter 或点回终端恢复直通。中文输入法中文模式下按键先在输入法内组合（状态栏有提示），按 Shift 切英文；IME 提交后的字符按 UTF-8 发送。详见 3.2.1 与 11.1。
 
 ---
 
@@ -300,13 +307,13 @@ py -3 -m unittest tests.test_ui tests.test_keymap_terminal tests.test_serial_loo
 | --- | --- |
 | `start_serial_shell.bat` | 双击启动（真实串口/演示/冒烟）；自动定位 `py -3`/`python` 与 `vendor` |
 | `run_tests.bat` | 运行全部 Python 测试 |
-| `serial_shell.py` | 主程序：Tk UI、连接控制、日志、复制粘贴、原始字节、快捷键、Mock/冒烟 |
-| `keymap.py` | 按键 → LetterShell 字节/本地动作映射（含 Home/End、Ctrl+C 取消行序列） |
+| `serial_shell.py` | 主程序：Tk UI、连接控制、日志、复制粘贴、原始字节、快捷键、Mock/冒烟；窗口级按键兜底、点击回焦、延迟/激活聚焦（见“focus”节） |
+| `keymap.py` | 按键 → LetterShell 字节/本地动作映射（含 Home/End、Ctrl+C 取消行序列）；Windows NumLock(Mod1=0x8) 不再误判为 Alt，输入法提交字符优先 |
 | `ansi_terminal.py` | 无 Tk 依赖的 ANSI 终端缓冲区（CSI/SGR/OSC、滚动历史、渲染快照） |
 | `serial_link.py` | pyserial 后台 IO 线程、DTR/RTS、事件队列、只读端口枚举 |
 | `mock_shell.py` | 演示/测试用 Mock LetterShell 与 MockShellLink（不碰真实串口） |
-| `tests/test_keymap_terminal.py` | 按键映射、原始字节解析、ANSI 终端单测 |
-| `tests/test_ui.py` | 真实 Tk 事件 + Mock 集成、复制粘贴、日志、连接状态、真实模式不自动连接、CLI 冒烟 |
+| `tests/test_keymap_terminal.py` | 按键映射（含 NumLock state=8、IME 异常 keysym）、原始字节解析、ANSI 终端单测（35 项） |
+| `tests/test_ui.py` | 真实 Tk 事件 + Mock 集成、复制粘贴、日志、连接状态、真实模式不自动连接、CLI 冒烟、**键盘捕获回归 8 项**（19 项） |
 | `tests/test_serial_loopback.py` | pyserial `loop://` 回环、DTR/RTS、错误路径 |
 | `tests/run_tests.py` | 测试发现与汇总（`run_tests.bat` 调用） |
 | `vendor/serial/` | 随附 pyserial 3.5 纯 Python 源码（BSD 3-Clause，见 `vendor/THIRD_PARTY_NOTICES.md`） |
@@ -325,6 +332,15 @@ A：看 `start_serial_shell.bat` 控制台提示。需要 Python 3 + Tkinter（W
 
 **Q：连接 COM8 提示被占用？**
 A：COM8 正被别的程序占用（例如主智能体的烧录/EKF 测试、另一个串口助手）。关闭占用程序后再连；本软件不会自动抢占。不要在两个程序里同时操作同一个串口。
+
+**Q：旧版打字完全没反应 / 状态栏提示“Alt 组合键未映射（不发送）”？**
+A：这是 2026-12-27 已修复的 bug。Windows Tk 在 NumLock 开启时给每个真实按键的 state 带 `0x8`（Mod1 槽位 = NumLock），旧版把这个位误当成 Alt，于是每个键都被吞掉。现在 Windows 上只把 `0x20000` 当 Alt，NumLock 开/关都能正常输入。**必须关闭旧窗口/旧 `python serial_shell.py` 进程后重新运行 `start_serial_shell.bat` 才会生效**（Python 脚本不会热更新）；无需改 NumLock、键盘布局或驱动，也无需改固件。若看到“输入法正在组合输入…”提示，说明处于中文输入法模式，按 Shift 切英文即可。
+
+**Q：点了“复制”、状态栏或禁用的下拉框之后打字没反应？**
+A：旧版 `<KeyPress>` 只绑在终端 Text 上；点击“复制”（无选区）会把焦点留在按钮上，点击禁用控件会把焦点丢到 root/None，后续按键就丢了。现已加窗口级按键兜底、点击非输入区域自动回焦、启动延迟聚焦、窗口重新激活丢焦恢复。端口/波特率下拉框在可编辑时是例外（此时在编辑 COM 号，不发给 MCU）；连接后它们变灰，点击会自动回焦终端。若仍异常，点一下终端显示区即可。
+
+**Q：修复后需要重启/重装吗？**
+A：只需重启窗口：关闭旧窗口后重新双击 `start_serial_shell.bat`。`keymap.py`/`serial_shell.py` 是纯 Python 脚本，每次启动从磁盘加载，无需 pip 安装、无需重新编译或烧录固件（本次未改 BSP/固件）。
 
 **Q：为什么按 Tab 后没有弹出帮助，而是补全了？**
 A：固件 `SHELL_GET_TICK()` 未定义，双击 Tab 帮助分支不会执行；这是 LetterShell 配置限制。单击 Tab 补全正常。可输入 `help` 查看命令。
@@ -371,5 +387,71 @@ EKF 正在运行）上补测：
 | 补全后 Enter | `0D` | 执行 `imu`，输出 `imu test | decode | status | live | init` 用法 |
 
 说明：这是用本软件的真实串口后端做的字节级验证，不是 Tk 窗口人工点击；`--mock`、
-`--smoke-test` 与 `run_tests.bat`（49 项）均已通过。真机 GUI 的鼠标操作/日志按钮/复制粘贴
+`--smoke-test` 与 `run_tests.bat`（当时 49 项）均已通过。真机 GUI 的鼠标操作/日志按钮/复制粘贴
 仍建议用户实际点一遍确认。
+
+---
+
+### 11.1 2026-12-27 键盘输入捕获修复（用户反馈“不捕捉/不响应键盘输入”）
+
+### 根因（具体到代码）
+
+1. **主因：`keymap.py` 把 Windows Tk 的 NumLock 状态位 `0x8` 当成了 Alt。**
+   - Windows 版 Tk 的修饰键映射（`win/tkWinKey.c` 的 `XGetModifierMapping`）是
+     `Mod1=VK_NUMLOCK`、`Mod2=VK_MENU`、`Mod3=VK_SCROLL`；`win/tkWinX.c` 的 `GetState`
+     据此生成 `event.state`。本机 Tk 8.6.12 用真实 `SendInput` 实测：
+     - NumLock **开**：plain `a` → `state=8`，Shift+a → `9`，Ctrl+a → `12`；
+     - NumLock **关**：plain `a` → `state=0`，Shift+a → `1`，Ctrl+a → `4`。
+   - 旧 `keymap.ALT_MASK = 0x0008 | 0x20000`；`map_key()` 在映射任何键之前先判断
+     `alt = state & ALT_MASK`，因此 NumLock 开启时**每个真实按键**都返回
+     `IGNORE("Alt 组合键未映射（不发送）")`，串口收不到任何字节。状态栏会短暂显示该提示。
+   - 旧测试用 `event_generate("<KeyPress-a>")`（state 默认为 0），所以 49 项全过却没有覆盖真实
+     state；修复前用 `event_generate(..., state=8)` 即可稳定复现“无字节发送 + Alt 提示”。
+2. **次因：`<KeyPress>` 只绑在 `self.text`（`serial_shell.py` 旧第 422 行），焦点被点击带走后按键丢失。**
+   - 启动时焦点其实已在 Text 上（真实 `focus_get()` 验证），disabled Text 本身也能收到 KeyPress
+     （只要焦点在它上面）；但真实点击“复制”（无选区）后焦点会留在按钮上，点击禁用控件
+     （连接后变灰的端口/波特率下拉框、刷新等）会把焦点丢到 root/None；旧版没有窗口级兜底，
+     后续按键不再触发 `_on_key`。`_focus_terminal()` 只在少数命令后调用，且只有 `focus_set()`，
+     没有窗口映射后延迟聚焦/激活恢复。
+3. **中文输入法相关（加固）**：Tk 在 IME 提交/切换瞬间可能给出错误 keysym 而 char 正确
+   （实测 `keysym='F1'` 但 `char='p'`、`'8'`/`'h'`、`'5'`/`'e'`）；旧 `map_key` 先判断 keysym，
+   会把 `p` 误当 F1 打开帮助。提示：中文模式未提交的按键只产生 `keysym='??'`、`char=''` 的
+   组合键，旧版静默忽略。
+
+### 修复内容
+
+- `keymap.py`：Windows 上 `ALT_MASK = 0x20000`（`0x8` 不再算 Alt），X11 仍保留 `Mod1=0x8`；
+  新增 `MOD1_MASK/MOD2_MASK/MOD3_MASK` 注释与文件头实测记录；**可打印 `char` 优先于 keysym**
+  （保留真正 F1/功能键，因为它们的 char 为空/不可打印）；`keysym='??'` 且无 char 时返回
+  `IGNORE` 并提示“输入法正在组合输入（请按 Shift 切到英文输入法再输入命令）”。
+  所有发送字节（Tab=09、Backspace=7F、Delete=ESC[3~、方向键、Enter=CR、Home/End、取消行）
+  保持不变。
+- `serial_shell.py`：
+  - 窗口级 `<KeyPress>` 兜底：焦点在 root/按钮/标签/滚动条/禁用控件上仍捕获并发送，随后把焦点
+    还给终端；端口/波特率可编辑时与 Toplevel 对话框不拦截。
+  - 窗口级 `<Button-1>`：点击主窗口非输入区域后把焦点带回终端（修复“复制”无选区、禁用控件丢焦）。
+  - `<Map>` + 80 ms 延迟初始聚焦；`<FocusIn>` 激活时若焦点为 root/None 则恢复终端焦点。
+  - 主窗口按钮/勾选框/下拉框/滚动条 `takefocus=0`，避免 Tab 焦点遍历离开终端。
+  - Text 保持 `disabled`：只显示设备回显/选择文本，绝不本地插入；“原始字节”对话框/F1 帮助
+    为独立 Toplevel，键盘不会误发给 MCU。
+  - `_on_close` 取消聚焦定时器。
+- 测试：新增 **10 项**（`test_keymap_terminal.py` 2、`test_ui.py` 8），自动化 **49 → 59 项全过**；
+  `tests/test_ui.py::KeyboardCaptureRegressionTests` 用真实 `state=8` 的 Tk KeyPress 事件、
+  按钮/root 焦点场景、点击回焦、可编辑端口下拉豁免、原始字节对话框隔离、FocusIn/Map 聚焦覆盖。
+
+### 验证结果
+
+- 自动化：`run_tests.bat` → `Ran 59 tests in 16.2s` / `OK` / `SUMMARY: run=59 failures=0 errors=0 skipped=0`；
+  `start_serial_shell.bat --smoke-test` → 12 项 SMOKE PASS，exit 0。
+- 真实键鼠（Mock 链路，避免占用 COM8）：NumLock 开、真实 `SendInput` + 鼠标点击（仅对本测试窗口
+  临时解除 IME 关联，等价于切到英文输入法）：`help` → `[h,e,l,p]`；Tab/BackSpace/Delete/←/→/↑/↓/
+  Home/End 字节正确；Ctrl+C → 取消行序列；真实点击“复制”（无选区）/禁用下拉/清屏/DTR 后
+  焦点回终端且按键恢复；原始字节对话框输入只进 Entry，Esc 后恢复；root 兜底生效。真实 Enter 的
+  权威验证是 `state=8` 的确定性 UI 回归与真实 COM8 的 `help`+Enter（第 6 节），原因见 TEST_REPORT 第 5 节。
+- 真实 COM8（确认空闲后，短时只读）：`\r` → `letter:/$ `；`help\r` → `Command List:`（1775 B）；
+  真实 GUI 事件 `state=8` 下 `help`+Enter、`hel`+Tab+Enter 均返回 Command List；随后关闭端口。
+  未杀占用进程、未强制占用、未烧录固件、未改 BSP/固件/`Board_Control`/`Board_Motor`。
+- 说明：真实键鼠自动化期间遇到外部窗口（DSH 浏览器）抢前台导致个别注入按键丢失/串键，
+  属于测试环境干扰；确定性回归测试用 `event_generate(..., state=8)`，不受前台干扰。
+- **如何生效**：关闭旧窗口/旧 `python serial_shell.py` 进程，重新双击 `start_serial_shell.bat`；
+  无需改 NumLock、无需改键盘布局/驱动、无需重新安装或烧录。

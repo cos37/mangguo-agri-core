@@ -3,6 +3,8 @@ setlocal
 cd /d "%~dp0"
 rem Prefer the bundled pure-Python pyserial in vendor\serial (no global install needed).
 set "PYTHONPATH=%~dp0vendor;%PYTHONPATH%"
+rem UTF-8 for redirected console output/logs (Tk UI itself is Unicode).
+set "PYTHONIOENCODING=utf-8"
 
 set "PY="
 py -3 -c "import tkinter, serial" >nul 2>nul && set "PY=py -3"

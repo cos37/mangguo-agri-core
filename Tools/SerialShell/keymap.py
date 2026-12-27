@@ -16,10 +16,22 @@
   * PageUp/PageDown 本地滚动历史，不发送
   * F1            本地快捷键说明；其余 F 键/Insert 不发送
 
-Tk 在 Windows 上的 state 位：Shift=0x1，Control=0x4，Alt=0x20000（X11 上 Mod1=0x8，
-这里两者都按 Alt 处理）。本模块只负责映射，不直接操作串口或 UI。
+Tk 的 event.state 位（Windows Tk 8.6 实测，务必不要照搬 X11 习惯）：
+  * Shift=0x1、Lock(CapsLock)=0x2、Control=0x4；
+  * **0x8（Mod1）在 Windows 上是 NumLock，不是 Alt！** Tk 的 Windows 修饰键映射
+    （win/tkWinKey.c 的 XGetModifierMapping）把 VK_NUMLOCK 放到 Mod1、VK_MENU(Alt)
+    放到 Mod2、VK_SCROLL 放到 Mod3。实测 Tk 8.6.12：
+        NumLock 开：plain a -> state=8，Shift+a -> 9，Ctrl+a -> 12
+        NumLock 关：plain a -> state=0，Shift+a -> 1，Ctrl+a -> 4
+    因此 Windows 上绝不能把 0x8 当 Alt，否则 NumLock 开启（多数台式机默认）时
+    每个真实按键都会被当成 “Alt 组合” 吞掉（这是 2026-12-27 用户反馈“不捕捉键盘
+    输入”的根因；之前测试用 event_generate 不带 state，所以没暴露）。
+  * Windows 上 Alt 组合通常走 WM_SYSKEYDOWN / 菜单，不会作为普通 <KeyPress> 到达；
+    若到达则带 0x20000。X11 上 Mod1(0x8) 才是 Alt。
+本模块只负责映射，不直接操作串口或 UI。
 """
 
+import sys
 from typing import NamedTuple, Optional
 
 # 与 OpenLib/letter-shell/src/shell.c 及 BSP/Src/Board_Shell.c 保持一致：
@@ -55,10 +67,17 @@ ESCAPE = "escape"
 SHOW_HELP = "show_help"
 IGNORE = "ignore"
 
-# Tk event.state 位
+# Tk event.state 位（含义见文件头注释；Windows 上 0x8 是 NumLock/Mod1，不是 Alt）
 SHIFT_MASK = 0x0001
+LOCK_MASK = 0x0002
 CONTROL_MASK = 0x0004
-ALT_MASK = 0x0008 | 0x20000
+MOD1_MASK = 0x0008  # Windows: NumLock；X11: Alt(Mod1)
+MOD2_MASK = 0x0010  # Windows: Alt(VK_MENU) 在 Tk 修饰键表中的槽位
+MOD3_MASK = 0x0020  # Windows: ScrollLock
+ALT_MASK_WINDOWS = 0x20000
+ALT_MASK_X11 = MOD1_MASK | ALT_MASK_WINDOWS
+# 仅在 X11 把 Mod1 当 Alt；Windows 上 Mod1=NumLock，必须只用 0x20000。
+ALT_MASK = ALT_MASK_WINDOWS if sys.platform.startswith("win") else ALT_MASK_X11
 
 
 class KeyAction(NamedTuple):
@@ -102,6 +121,7 @@ def map_key(keysym: str, char: str = "", state: int = 0) -> KeyAction:
         return _ignore()
 
     # Alt 组合：LetterShell 没有 Meta/Alt 键绑定，全部吞掉，避免把字母误发给设备。
+    # 注意：这里只检查 ALT_MASK；Windows 上 0x8 是 NumLock（Mod1），不能当 Alt。
     if alt:
         return _ignore("Alt 组合键未映射（不发送）")
 
@@ -121,6 +141,24 @@ def map_key(keysym: str, char: str = "", state: int = 0) -> KeyAction:
         if key in ("backspace", "h"):
             return _send(BACKSPACE_BYTE)
         return _ignore("Ctrl+%s 未映射（不发送）" % keysym)
+
+    # 可打印字符优先于 keysym 功能键判断：char 才是用户真正输入的字符。
+    # Tk 在中文输入法提交/切换瞬间可能出现 keysym 与 char 不一致（真实按键实测：
+    # keysym='F1' 但 char='p'、keysym='8' 但 char='h'）；若先按 keysym 判断，
+    # 'p' 会误触发 F1 帮助而不是发送 p。功能键/控制键的 char 为 '' 或不可打印
+    # （Tab='\t'、Return='\r'、BackSpace='\x08'、Escape='\x1b'，
+    # Delete/方向键/Home/End/F1=''），不会进入本分支。
+    if len(char) == 1 and char.isprintable():
+        try:
+            return _send(char.encode("utf-8"))
+        except UnicodeEncodeError:
+            return _ignore("字符无法编码")
+
+    # Windows 输入法组合过程中，每个按键会先产生 keysym='??'、char='' 的“神秘键”
+    # （对应 Tk 的 WM_KEYDOWN，此时还没有 WM_CHAR）；它不是用户输入的字符，不能发送。
+    # 提交后的 WM_CHAR 会带真正的 char，由上面的字符分支发送。
+    if keysym == "??":
+        return _ignore("输入法正在组合输入（请按 Shift 切到英文输入法再输入命令）")
 
     # 功能键
     if keysym == "Tab":
@@ -160,15 +198,9 @@ def map_key(keysym: str, char: str = "", state: int = 0) -> KeyAction:
     if len(keysym) >= 2 and keysym[0] == "F" and keysym[1:].isdigit():
         return _ignore("功能键 %s 未映射（不发送）" % keysym)
 
-    # 可打印字符：直接 UTF-8 编码发送（ASCII 即单字节）。
+    # 某些布局/小键盘只给 keysym；尝试单字符 keysym（例如 space）。
     if keysym == "space":
         return _send(b" ")
-    if len(char) == 1 and char.isprintable():
-        try:
-            return _send(char.encode("utf-8"))
-        except UnicodeEncodeError:
-            return _ignore("字符无法编码")
-    # 某些布局/小键盘只给 keysym；尝试单字符 keysym。
     if len(keysym) == 1 and keysym.isprintable() and not ctrl and not alt:
         return _send(keysym.encode("utf-8"))
     return _ignore()

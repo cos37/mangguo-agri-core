@@ -84,6 +84,61 @@ class KeymapTests(unittest.TestCase):
         self.assertNotIn(b"\x0c", keymap.map_key("l", "", keymap.CONTROL_MASK).data)
         self.assertNotIn(b"\x03", keymap.map_key("c", "", keymap.CONTROL_MASK).data)
 
+    def test_numlock_mod1_state_does_not_swallow_keys_on_windows(self):
+        """Windows Tk 把 NumLock 映射为 Mod1(0x8)：NumLock 开时真实按键 state 都带 0x8。
+
+        实测（Tk 8.6.12，SendInput）：plain a=8、Shift+a=9、Ctrl+a=12；NumLock 关时为
+        0/1/4。修复前 ALT_MASK 含 0x8，导致每个真实按键都被当成 Alt 组合吞掉。
+        """
+        if not sys.platform.startswith("win"):
+            self.skipTest("NumLock -> Mod1 mapping is Windows-specific")
+        # 0x8 不能出现在 Windows 的 Alt 掩码里
+        self.assertEqual(keymap.ALT_MASK, keymap.ALT_MASK_WINDOWS)
+        self.assertEqual(keymap.ALT_MASK & keymap.MOD1_MASK, 0)
+        # 可打印字符（NumLock 开）
+        self.assertEqual(self.send("h", "h", 8), b"h")
+        self.assertEqual(self.send("space", " ", 8), b" ")
+        self.assertEqual(self.send("A", "A", 8 | keymap.SHIFT_MASK), b"A")
+        # 功能键（NumLock 开）
+        self.assertEqual(self.send("Tab", "\t", 8), b"\x09")
+        self.assertEqual(self.send("BackSpace", "\x08", 8), b"\x7f")
+        self.assertEqual(self.send("Delete", "", 8), b"\x1b[3~")
+        self.assertEqual(self.send("Left", "", 8), b"\x1b[D")
+        self.assertEqual(self.send("Right", "", 8), b"\x1b[C")
+        self.assertEqual(self.send("Up", "", 8), b"\x1b[A")
+        self.assertEqual(self.send("Down", "", 8), b"\x1b[B")
+        self.assertEqual(self.send("Home", "", 8), keymap.HOME_SEQ)
+        self.assertEqual(self.send("End", "", 8), keymap.END_SEQ)
+        self.assertEqual(self.send("Return", "\r", 8), b"\r")
+        self.assertEqual(self.send("KP_Enter", "\r", 8), b"\r")
+        # Ctrl 组合（NumLock 开）：不能被 0x8 误判成 Alt/IGNORE
+        self.assertEqual(keymap.map_key("c", "", 8 | keymap.CONTROL_MASK).kind, keymap.CTRL_C)
+        self.assertEqual(keymap.map_key("v", "", 8 | keymap.CONTROL_MASK).kind, keymap.PASTE)
+        self.assertEqual(keymap.map_key("a", "", 8 | keymap.CONTROL_MASK).kind, keymap.SELECT_ALL)
+        self.assertEqual(keymap.map_key("l", "", 8 | keymap.CONTROL_MASK).kind, keymap.CLEAR_LOCAL)
+        self.assertEqual(keymap.map_key("u", "", 8 | keymap.CONTROL_MASK).kind, keymap.CANCEL_LINE)
+        self.assertEqual(keymap.map_key(
+            "c", "", 8 | keymap.CONTROL_MASK | keymap.SHIFT_MASK).kind, keymap.COPY)
+        # 真正的 Alt 位（0x20000）仍吞掉，避免把 Alt 字母误发给设备
+        self.assertEqual(keymap.map_key("h", "h", 0x20000).kind, keymap.IGNORE)
+        self.assertEqual(keymap.map_key("h", "h", keymap.ALT_MASK).kind, keymap.IGNORE)
+
+    def test_ime_commit_char_beats_odd_keysym(self):
+        """中文输入法提交/切换瞬间 Tk 可能给出错误 keysym 但正确 char，应优先按 char 发送。"""
+        # 真实事件（IME 从中文切到英文后）：keysym='F1'/char='p'、'8'/'h'、'5'/'e'
+        self.assertEqual(self.send("F1", "p"), b"p")
+        self.assertEqual(self.send("8", "h"), b"h")
+        self.assertEqual(self.send("5", "e"), b"e")
+        # 真正的 F1（char 为空）仍打开本地帮助，不发送
+        self.assertEqual(keymap.map_key("F1", "").kind, keymap.SHOW_HELP)
+        # 输入法组合中的“神秘键”（keysym='??'、char=''）不发送，并提示切英文输入法
+        action = keymap.map_key("??", "")
+        self.assertEqual(action.kind, keymap.IGNORE)
+        self.assertEqual(action.data, b"")
+        self.assertIn("输入法", action.notice)
+        # 输入法提交后的字符（keysym='??'，char 正确）仍按 UTF-8 发送
+        self.assertEqual(self.send("??", "中"), "中".encode("utf-8"))
+
     def test_page_scroll_and_special(self):
         self.assertEqual(keymap.map_key("Prior", "").kind, keymap.SCROLL_UP)
         self.assertEqual(keymap.map_key("Next", "").kind, keymap.SCROLL_DOWN)

@@ -8,7 +8,11 @@ test_delete_is_esc_3_tilde (test_keymap_terminal.KeymapTests) ... ok
 test_enter_is_cr_only (test_keymap_terminal.KeymapTests) ... ok
 test_escape_and_insert_are_not_forwarded_blindly (test_keymap_terminal.KeymapTests) ... ok
 test_home_end_are_repeated_arrows (test_keymap_terminal.KeymapTests) ... ok
+test_ime_commit_char_beats_odd_keysym (test_keymap_terminal.KeymapTests)
+中文输入法提交/切换瞬间 Tk 可能给出错误 keysym 但正确 char，应优先按 char 发送。 ... ok
 test_modifier_keys_do_not_send (test_keymap_terminal.KeymapTests) ... ok
+test_numlock_mod1_state_does_not_swallow_keys_on_windows (test_keymap_terminal.KeymapTests)
+Windows Tk 把 NumLock 映射为 Mod1(0x8)：NumLock 开时真实按键 state 都带 0x8。 ... ok
 test_page_scroll_and_special (test_keymap_terminal.KeymapTests) ... ok
 test_printable_immediate (test_keymap_terminal.KeymapTests) ... ok
 test_tab (test_keymap_terminal.KeymapTests) ... ok
@@ -36,6 +40,13 @@ test_invalid_open_arguments (test_serial_loopback.LoopbackTests) ... ok
 test_loopback_roundtrip_and_close (test_serial_loopback.LoopbackTests) ... ok
 test_port_enumeration_is_read_only (test_serial_loopback.LoopbackTests) ... ok
 test_send_without_open (test_serial_loopback.LoopbackTests) ... ok
+test_ctrl_combinations_with_numlock_on (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_editable_port_combobox_is_not_hijacked (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_raw_dialog_input_not_sent_and_focus_restored (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_real_key_events_with_numlock_on_are_sent (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_startup_focus_is_terminal_and_text_stays_disabled (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_window_activation_and_map_restore_focus (test_ui.KeyboardCaptureRegressionTests) ... ok
+test_window_key_fallback_when_focus_on_button_or_root (test_ui.KeyboardCaptureRegressionTests) ... ok
 test_connect_disconnect_ui_and_focus (test_ui.MockUITests) ... ok
 test_copy_paste_and_select_all (test_ui.MockUITests) ... ok
 test_ctrl_c_cancel_line_and_ctrl_l_local_clear (test_ui.MockUITests) ... ok
@@ -45,12 +56,13 @@ test_raw_hex_logging_and_clear (test_ui.MockUITests) ... ok
 test_realtime_keys_and_no_local_echo_duplication (test_ui.MockUITests) ... ok
 test_tab_completion_and_enter_cr_only (test_ui.MockUITests) ... ok
 test_disconnected_keys_are_not_buffered_or_sent (test_ui.RealStartupTests) ... ok
+test_focus_after_map_in_real_mode_without_opening_port (test_ui.RealStartupTests) ... ok
 test_real_mode_defaults_and_no_auto_connect (test_ui.RealStartupTests) ... ok
 test_smoke_cli_exits_zero (test_ui.SmokeCLITests) ... ok
 
 ----------------------------------------------------------------------
-Ran 49 tests in 8.906s
+Ran 59 tests in 16.124s
 
 OK
 
-SUMMARY: run=49 failures=0 errors=0 skipped=0
+SUMMARY: run=59 failures=0 errors=0 skipped=0
