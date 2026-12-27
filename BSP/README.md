@@ -65,7 +65,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
 - `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。
-- `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h`：100 Hz 定位任务（prio 4、1024 字栈）；轮询 4 电机位置/速度/电流 + HWT101，发布 EKF/纯里程计快照；CAN 查询超时 5 ms，失败 1 s 重试。
+- `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h`：100 Hz 定位任务（prio 4、1024 字栈）；每拍查 4 电机位置、每 10 拍查电流 + HWT101，轮速由位置差/实际采样间隔算，发布 EKF/纯里程计快照；CAN 查询超时 5 ms，失败 1 s 重试。
 - `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
@@ -226,14 +226,14 @@ motor query 1
   `.ioc` 配置但未启动。
 - `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
   `Drivers/Emm42/src`、`Drivers/HWT101/src`、`Drivers/LC307/src`、`Model/KF/src` 加入构建。
-- **100 Hz 定位**：`Board_Localization` 每 10 ms 发 4 电机 ×（`0x36` 位置、`0x35` 速度、
-  `0x27` 电流），最多等 5 ms fresh；位置差算纯里程计，速度算 `[vx,vy,omega]` 进 EKF，
-  HWT101 的 `yaw/omega` 作为陀螺仪测量；任务 prio 4，高于 `canrx` 2、`shell` 3。
-  查询失败（如未接电机）后 1 s 重试；默认 **不自动查询**（`BOARD_EKF_AUTO_START=0`），
-  接好电机后 `ekf start`。实测无电机时自动运行会让 `ekf` 任务占约 60% CPU（CAN 发送
-  超时），所以默认关闭；关闭时 CPU busy 约 1.9%、`ekf` 0.3%。`ekf status` 查看；
-  参数/标定见 [Docs/Localization.md](../Docs/Localization.md)。台架测试电机前先 `ekf stop`，
-  否则 EKF 的周期查询会与 `motor`/`bench motor` 抢应答。
+- **100 Hz 定位**：`Board_Localization` 每 10 ms 发 4 电机位置（`0x36`），每 10 拍发 4 条
+  电流（`0x27`），最多等 5 ms 位置 fresh；位置差算纯里程计，位置差/实际间隔算轮速进 EKF
+  （不再每拍查 `0x35`，避免 12 帧/拍压垮 CAN）；HWT101 的 `yaw/omega` 作为陀螺仪测量；
+  任务 prio 4，高于 `canrx` 2、`shell` 3。查询失败（如未接电机）后 1 s 重试；默认
+  **不自动查询**（`BOARD_EKF_AUTO_START=0`），接好电机后 `ekf start`。
+  实测四轮已上电时：位置查询 100Hz 下 `wheel ok=1`、`missed` 0~100，前/后/左/右位移
+  约 ±11~12 cm，CAN TEC 回 0~8。`ekf status` 查看；参数/标定见
+  [Docs/Localization.md](../Docs/Localization.md)。台架测试电机前先 `ekf stop`。
 - LC307：`Drivers/LC307` 只做解析/配置命令；`Board_Flow` 在 USART3 上以 19200 收发，
   `USART3_IRQHandler` 定义在 `Board_Flow.c`，RX 中断只写 StreamBuffer；`flow` 任务
   负责 1.5s 监听、162 个寄存器配置、重试、快照发布（prio 2、1024 字栈）。
@@ -254,7 +254,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 110100、data 41092、bss 47256，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 110148、data 41092、bss 47256，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

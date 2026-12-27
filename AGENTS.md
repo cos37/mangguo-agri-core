@@ -205,14 +205,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     ID 映射（FL1/FR2/RR3/RL4）及轮向/陀螺仪方向符号宏（默认 +1，实车标定）。
   - `Board_Motor`：4 个 Emm42 共享实例；`Board_ShellTest` 的 `motor`/`bench motor` 改为
     共用，避免同一 ID 重复注册。`App_Init()` 启动 CAN 后注册 4 电机。
-  - `Board_Localization`：`ekf` 任务（prio 4、1024 字栈、100 Hz）；每周期发 4×（位置/速度/
-    电流）查询，最多等 5 ms；位置差→纯里程计，速度→EKF 轮速；HWT101→EKF 陀螺仪；
-    失败 1 s 重试（无电机不卡周期）；互斥量发布快照；`ekf stop/start/reset`。
+  - `Board_Localization`：`ekf` 任务（prio 4、1024 字栈、100 Hz）；最终为每拍 4 位置 +
+    10Hz 电流查询，轮速由位置差/实际采样间隔；位置差→纯里程计，HWT101→EKF 陀螺仪；
+    失败 1 s 重试；互斥量发布快照；`ekf stop/start/reset`。
   - `Board_ShellEkf`：`ekf status/reset/start/stop`；`Docs/Localization.md`。
   - 主机仿真 `Model/KF/test/test_mecanum_ekf.c`（35 s，轮速噪声、左右 1% 打滑、陀螺偏置/
     噪声、yaw 跨 ±π）：纯里程计 pos RMS **0.354 m**/yaw **11.80°**；纯陀螺 yaw **0.56°**；
     EKF pos **0.0132 m**/yaw **0.14°**/v **0.011 m/s**（仿真，非实车）。
-  - 构建 `text 110100 / data 41092 / bss 47256`，无 warning（RX 队列 16→32 后 bss +320）。
+  - 构建 `text 110148 / data 41092 / bss 47256`，无 warning。
   - **上板（2026-12-27，远程 CMSIS-DAP）**：识别到 Horco CMSIS-DAP v2（VID:PID `0xFAED:0x4870`，
     serial `700414658454`，自带 UART=COM8）；`flash.sh -i cmsis-dap --no-build` 修正 MSYS
     `/mnt/<drive>` 路径后烧录 `Verified OK`。`heap` 空闲 **7784 B**；HWT101 `imu status`
@@ -232,16 +232,21 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     - 右移（raw FL1+/FR2+/RR3-/RL4-）：143.55°→143.20°（-0.35°）。
     已把 `BOARD_WHEEL_SIGN_FR/RR` 改为 **-1.0f**；四轮计数方向与命令一致；停止后复查四轮
     speed=0。物理“前进/左移”方向是否正确需用户目视确认（yaw 已基本直）。
-  - **EKF 仍未跑通（CAN 丢帧）**：EKF 使能时 `EMM42_RX_QUEUE_SIZE` 已加到 32、查询等待
-    3→5 ms，但 `wheel ok` 几乎一直为 0（一次前进 `missed=561/563`），CAN `TEC≈149~182`、
-    处于 error passive；EKF 关闭时 `txerr=0`，说明当前瓶颈是 CAN 物理层/高查询率下丢帧，
-    而不是 EKF 算法。期间曾出现 stop 命令丢失（ID2/ID3 仍转），已重复 stop 并确认全部为 0；
-    **接车测试时必须先解决终端/线束/丢帧，并验证 stop 可靠**。
-  - **用户补充（2026-12-27）**：四个电机来自不同车，**每个电机旋转正方向都可能不同**；
-    不能假设“左侧同一方向、右侧同一方向”，应逐个 ID 量出正转对应的轮子方向后再写
-    `BOARD_WHEEL_SIGN_FL/FR/RR/RL`；当前 FR/RR=-1 只是上一轮临时结果，按逐轮结果修正。
-  - 仍待实车：逐 ID 确认正方向、确认前后左右物理方向、CAN 终端/丢帧、EKF 轮速数据、
-    按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
+  - **用户确认方向定义（2026-12-27）**：前进时所有轮方向为正；**FL=ID1 正、FR=ID2 负、
+    RR=ID3 负、RL=ID4 正**。与配置 `BOARD_WHEEL_SIGN_FL/FR/RR/RL = +1/-1/-1/+1` 一致。
+    Shell `motor speed` 是原始电机方向：前进时 `FL1 + / FR2 - / RR3 - / RL4 +`。
+  - **EKF 已跑通（2026-12-27 第三轮，位置查询模式）**：每拍只查 4 个位置 `0x36`，电流
+    10Hz 查 `0x27`，轮速改为**位置差/实际采样间隔**；修复 CAN 丢帧时用固定 10ms dt 放大
+    速度的问题（间隔 >100ms 跳过轮速更新）。实测 `ekf start` 后 `wheel ok=1`；80rpm、
+    1.2s 四向（轮序 FL1/FR2/RR3/RL4）车体系位移：
+    - 前进 `1+ 2- 3- 4+`：EKF +0.117m / 侧 +0.008m，odom +0.115m / -0.004m，missed=0；
+    - 后退 `1- 2+ 3+ 4-`：EKF -0.114m / +0.013m，odom -0.114m / +0.002m，missed=0；
+    - 左移 `1- 2- 3+ 4+`：EKF 前 +0.006m / 侧 +0.115m，odom -0.013m / +0.114m，missed=100；
+    - 右移 `1+ 2+ 3- 4-`：EKF 前 +0.013m / 侧 -0.114m，odom -0.007m / -0.115m，missed=0。
+    CAN 最终 `TEC=0~8`；`text 110148 / data 41092 / bss 47256`。EKF 与纯里程计差约 1cm 级；
+    这是短距离、无打滑地面结果，继续验证长距离/原地转/地毯。此前 EKF 失败原因是每拍
+    12 帧查询 + 速度测量在 CAN 丢帧时放大误差；已由位置查询+实际 dt 修复。
+  - 仍待实车：长距离/原地转/地毯、轮径/轮心距精确标定、光流接入、CAN 线束/终端复核。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -261,7 +266,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 110100、data 41092、bss 47256**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 110148、data 41092、bss 47256**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -307,7 +312,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
 | [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
 | [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；EKF 与 Shell 台架共用 |
-| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：4 电机查询 + HWT101 + 6 状态 EKF/纯里程计快照；CAN 失败 1s 重试 |
+| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：每拍 4 电机位置 + 10Hz 电流 + HWT101 + 6 状态 EKF/纯里程计快照；轮速由位置差/实际间隔；CAN 失败 1s 重试 |
 | [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
 | [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
@@ -468,9 +473,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
    串口 115200 同速率（64B/条）约 56% 带宽/每帧阻塞 5.6ms。
 6. logo 素材、数据展示的具体内容与刷新率；屏幕是否仍是 0.96" 80×160。
 7. 定位/机械：已给 **5.18:1 减速器、X 型麦轮、车宽 20.912 cm、车长 12.14 cm、轮径 7.7 cm、
-   ID FL1/FR2/RR3/RL4、HWT101 USART2**；EKF 已做。仍需实车确认：
+   ID FL1/FR2/RR3/RL4、HWT101 USART2**；轮向已确认：前进时 FL/RL 电机正转、FR/RR 反转
+   （`BOARD_WHEEL_SIGN_FL/FR/RR/RL=+1/-1/-1/+1`）；EKF 短距离四向已跑通。仍需确认：
    - 车宽/车长量的是**轮心距**还是外廓；轮径的有效滚动半径；
-   - 各轮正转是否都向前、X 型手性、HWT101 yaw 正方向（`BOARD_WHEEL_SIGN_*`/`BOARD_IMU_*_SIGN`）；
+   - 地面打滑/长距离/原地转/地毯；HWT101 yaw 零漂；
    - 减速器效率、电机最高转速；`Model/Lqr` 用途、控制周期/最高速度。
 8. K230 接口与对接文件格式；梳果机构电机、线绳臂动作时序；PB8/PB9 是否要用 TIM4 PWM
    （当前按 GPIO 开关配置）。
@@ -680,3 +686,9 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   同时 `EMM42_RX_QUEUE_SIZE` 16→32、`LOC_QUERY_WAIT_MS` 3→5（bss 47256）。EKF 使能时
   仍 `wheel ok=0`、CAN TEC≈149~182；EKF 关闭时 txerr=0，说明 EKF 轮速链路受 CAN 丢帧/
   物理层制约，尚未验证；期间 stop 命令丢失一次，已重复 stop 确认四轮 speed=0。
+- **2026-12-27（EKF 位置查询模式跑通 + 四向实测）**：把 100Hz 查询从 12 帧/拍（位置+速度+
+  电流）改为 4 位置/拍 + 10Hz 电流；轮速由位置差/实际采样间隔算，修复 CAN 丢帧时用固定
+  10ms dt 把速度放大数倍的问题（间隔 >100ms 跳过轮速更新）。实车 `wheel ok=1`，80rpm/1.2s
+  前/后/左/右车体系位移约 +0.117/-0.114/+0.115/-0.114m，与纯里程计差约 1cm；CAN TEC 回
+  0~8；构建 `text 110148 / data 41092 / bss 47256`。用户确认轮向定义：FL/RL 正、FR/RR 负，
+  与 `BOARD_WHEEL_SIGN_FL/FR/RR/RL=+1/-1/-1/+1` 一致。

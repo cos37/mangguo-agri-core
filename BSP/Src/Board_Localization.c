@@ -1,7 +1,8 @@
 // 100Hz 定位任务：四轮 Emm42 里程计 + HWT101 陀螺仪 6 状态 EKF。
 // 轮端换算/坐标约定见 Model/KF/inc/mecanum_ekf.h；几何参数见 Board_Config.h。
-// 说明：目前是“轮速 + 陀螺仪”融合，LC307 光流尚未接入；电流只发布到快照，
-// 后续用于打滑/堵转门控。任务默认上电运行，Shell `ekf stop` 可让出台架总线。
+// 说明：目前是“轮式里程计 + 陀螺仪”融合，LC307 光流尚未接入。
+// 每拍只查 4 个位置（减少 CAN 帧数/丢帧），轮速由位置差/dt 得到；电流每 10 拍查一次。
+// 任务默认关闭，Shell `ekf start` 后运行，`ekf stop` 让出台架总线。
 #include "Board_Localization.h"
 #include "Board_Config.h"
 #include "Board_Motor.h"
@@ -58,9 +59,10 @@ static void Loc_Publish(const Board_Localization_Snapshot_t *snap)
     xSemaphoreGive(s_lock);
 }
 
-// 连续发 4 轮 × 3 条查询；等位置+速度 fresh（电流只存快照，不作为 EKF 前提）。
-// 不在这里做 50ms 的台架等待；超时 3ms，避免拖慢 100Hz 周期。
-static uint8_t Loc_QueryAll(emm42_motor_t *motors[4])
+// 每拍连续发 4 轮位置查询（0x36），可选再发 4 条电流查询（0x27，10Hz）。
+// 只等位置 fresh；轮速由位置差/dt 计算，避免 100Hz 下 12 条查询/应答挤爆 CAN。
+// 超时 5ms；总线无应答时由上层 1s 退避，不拖死 100Hz 周期。
+static uint8_t Loc_QueryAll(emm42_motor_t *motors[4], uint8_t query_current)
 {
     uint32_t i;
     uint32_t start = HAL_GetTick();
@@ -72,8 +74,13 @@ static uint8_t Loc_QueryAll(emm42_motor_t *motors[4])
             return 0U;
         }
         (void)emm42_motor_query_position(motors[i]);
-        (void)emm42_motor_query_speed(motors[i]);
-        (void)emm42_motor_query_current(motors[i]);
+    }
+    if (query_current != 0U)
+    {
+        for (i = 0U; i < 4U; i++)
+        {
+            (void)emm42_motor_query_current(motors[i]);
+        }
     }
 
     for (;;)
@@ -83,7 +90,7 @@ static uint8_t Loc_QueryAll(emm42_motor_t *motors[4])
         {
             emm42_motor_snapshot_t snap;
             emm42_motor_get_snapshot(motors[i], &snap);
-            if ((snap.pos_fresh == 0U) || (snap.speed_fresh == 0U))
+            if (snap.pos_fresh == 0U)
             {
                 all_ok = 0U;
                 break;
@@ -110,6 +117,7 @@ static void Loc_Task(void *arg)
     uint8_t have_prev = 0U;
     uint8_t valid = 0U;
     uint32_t last_tick = 0U;
+    uint32_t last_wheel_tick = 0U;
     uint32_t wheel_retry_tick = 0U;
     uint32_t updates = 0U;
     uint32_t missed = 0U;
@@ -130,6 +138,7 @@ static void Loc_Task(void *arg)
         float gyro_yaw = 0.0f;
         float gyro_omega = 0.0f;
         float dt_used = 0.0f;
+        float wheel_mps[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         uint32_t gyro_age = 0U;
         uint32_t i;
 
@@ -160,11 +169,11 @@ static void Loc_Task(void *arg)
         motors[1] = Board_Motor_GetPosition(BOARD_MOTOR_FR);
         motors[2] = Board_Motor_GetPosition(BOARD_MOTOR_RL);
         motors[3] = Board_Motor_GetPosition(BOARD_MOTOR_RR);
-        // 无电机/总线无应答时不要每 10ms 卡在 5ms 发送超时里：失败后 100ms 再试；
+        // 无电机/总线无应答时不要每 10ms 卡在 5ms 发送超时里：失败后 1s 再试；
         // 陀螺仪仍按 100Hz 更新，EKF 继续预测。
         if (now >= wheel_retry_tick)
         {
-            wheel_ok = Loc_QueryAll(motors);
+            wheel_ok = Loc_QueryAll(motors, ((updates % 10U) == 0U) ? 1U : 0U);
             if (wheel_ok == 0U)
             {
                 wheel_retry_tick = now + LOC_WHEEL_RETRY_MS;
@@ -215,6 +224,7 @@ static void Loc_Task(void *arg)
                     prev_pos[i] = ms[i].real_position;
                 }
                 have_prev = 1U;
+                last_wheel_tick = now;
             }
         }
         else if (have_prev != 0U)
@@ -238,23 +248,38 @@ static void Loc_Task(void *arg)
             if (wheel_ok != 0U)
             {
                 float wheel_delta[4];
-                float wheel_mps[4];
+                float wheel_dt;
                 float body_vx;
                 float body_vy;
                 float body_w;
 
+                // 位置采样可能隔了若干拍（CAN 丢帧）；轮速必须除以“上次有效位置到本次”
+                // 的实际时间，不能用当前 10ms 周期 dt，否则会把速度放大数倍。
+                wheel_dt = (float)(now - last_wheel_tick) / 1000.0f;
+                if (wheel_dt < 0.001f)
+                {
+                    wheel_dt = 0.001f;
+                }
+                if (wheel_dt > 0.5f)
+                {
+                    wheel_dt = 0.5f;
+                }
+                last_wheel_tick = now;
                 for (i = 0U; i < 4U; i++)
                 {
                     int32_t delta = ms[i].real_position - prev_pos[i];
                     prev_pos[i] = ms[i].real_position;
                     wheel_delta[i] = mecanum_counts_to_m(&s_params, (float)delta) *
                                      s_wheel_sign[i];
-                    wheel_mps[i] = mecanum_motor_rpm_to_wheel_mps(&s_params,
-                        (float)ms[i].real_speed) * s_wheel_sign[i];
+                    wheel_mps[i] = wheel_delta[i] / wheel_dt;
                 }
                 mecanum_odom_step(&s_params, &odom, wheel_delta);
                 mecanum_forward(&s_params, wheel_mps, &body_vx, &body_vy, &body_w);
-                mecanum_ekf_update_wheel(&ekf, body_vx, body_vy, body_w);
+                // 间隔太长的平均速度已不可信，EKF 只用预测/陀螺仪，等下一次有效位置。
+                if (wheel_dt <= 0.10f)
+                {
+                    mecanum_ekf_update_wheel(&ekf, body_vx, body_vy, body_w);
+                }
             }
             else
             {
@@ -272,6 +297,7 @@ static void Loc_Task(void *arg)
             }
             have_prev = 1U;
             last_tick = now;
+            last_wheel_tick = now;
         }
         else
         {
@@ -302,10 +328,9 @@ static void Loc_Task(void *arg)
         {
             out.wheel_pos[i] = ms[i].real_position;
             out.current_ma[i] = ms[i].phase_current_ma;
-            if ((ms[i].speed_fresh != 0U) || (wheel_ok != 0U))
+            if (wheel_ok != 0U)
             {
-                out.wheel_mps[i] = mecanum_motor_rpm_to_wheel_mps(&s_params,
-                    (float)ms[i].real_speed) * s_wheel_sign[i];
+                out.wheel_mps[i] = wheel_mps[i];
             }
         }
         Loc_Publish(&out);
