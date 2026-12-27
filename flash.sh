@@ -125,11 +125,32 @@ find_make() {
 # OpenOCD is a native program on Windows; convert MSYS/Git-Bash paths for -c
 # strings and -s. cygpath -m keeps forward slashes, which Tcl handles safely.
 native_path() {
+    local p="$1"
+    local drive
+    local rest
     if command -v cygpath >/dev/null 2>&1; then
         cygpath -m "$1"
-    else
-        printf '%s\n' "$1"
+        return 0
     fi
+    # Git Bash/MSYS may expose Windows drives as /mnt/d/...; OpenOCD is a
+    # native Windows binary and cannot open /mnt paths as firmware files.
+    case "$p" in
+        /mnt/[A-Za-z]/*)
+            drive="${p#/mnt/}"
+            drive="${drive%%/*}"
+            rest="${p#/mnt/$drive/}"
+            printf '%s:/%s\n' "$(printf '%s' "$drive" | tr '[:lower:]' '[:upper:]')" "$rest"
+            ;;
+        /[A-Za-z]/*)
+            drive="${p#/}"
+            drive="${drive%%/*}"
+            rest="${p#/$drive/}"
+            printf '%s:/%s\n' "$(printf '%s' "$drive" | tr '[:lower:]' '[:upper:]')" "$rest"
+            ;;
+        *)
+            printf '%s\n' "$p"
+            ;;
+    esac
 }
 
 while [[ $# -gt 0 ]]; do

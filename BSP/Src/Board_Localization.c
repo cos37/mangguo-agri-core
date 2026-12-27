@@ -16,7 +16,7 @@
 
 #define LOC_PERIOD_MS          10U
 #define LOC_QUERY_WAIT_MS      3U
-#define LOC_WHEEL_RETRY_MS     100U
+#define LOC_WHEEL_RETRY_MS     1000U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U
@@ -315,7 +315,7 @@ static void Loc_Task(void *arg)
 void Board_Localization_Init(void)
 {
     memset(&s_snapshot, 0, sizeof(s_snapshot));
-    s_enabled = 1U;
+    s_enabled = (BOARD_EKF_AUTO_START != 0U) ? 1U : 0U;
     s_reset_request = 1U;
     s_lock = xSemaphoreCreateMutex();
     configASSERT(s_lock != NULL);

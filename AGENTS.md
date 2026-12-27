@@ -207,13 +207,22 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     共用，避免同一 ID 重复注册。`App_Init()` 启动 CAN 后注册 4 电机。
   - `Board_Localization`：`ekf` 任务（prio 4、1024 字栈、100 Hz）；每周期发 4×（位置/速度/
     电流）查询，最多等 3 ms；位置差→纯里程计，速度→EKF 轮速；HWT101→EKF 陀螺仪；
-    失败 100 ms 重试（无电机不卡周期）；互斥量发布快照；`ekf stop/start/reset`。
+    失败 1 s 重试（无电机不卡周期）；互斥量发布快照；`ekf stop/start/reset`。
   - `Board_ShellEkf`：`ekf status/reset/start/stop`；`Docs/Localization.md`。
   - 主机仿真 `Model/KF/test/test_mecanum_ekf.c`（35 s，轮速噪声、左右 1% 打滑、陀螺偏置/
     噪声、yaw 跨 ±π）：纯里程计 pos RMS **0.354 m**/yaw **11.80°**；纯陀螺 yaw **0.56°**；
     EKF pos **0.0132 m**/yaw **0.14°**/v **0.011 m/s**（仿真，非实车）。
-  - 构建 `text 110100 / data 41092 / bss 46936`，无 warning；**实车未连，未做硬件验证**；
-    下一步按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
+  - 构建 `text 110100 / data 41092 / bss 46936`，无 warning。
+  - **上板（2026-12-27，远程 CMSIS-DAP）**：识别到 Horco CMSIS-DAP v2（VID:PID `0xFAED:0x4870`，
+    serial `700414658454`，自带 UART=COM8）；`flash.sh -i cmsis-dap --no-build` 修正 MSYS
+    `/mnt/<drive>` 路径后烧录 `Verified OK`。`heap` 空闲 **7784 B**；HWT101 `imu status`
+    ready=1、csum_err=0（无 EKF 查询时）；`flow` 未接 ready=0。
+  - **实测问题与修正**：`ekf` 上电自动查询时无电机应答/CAN 错误被动，`ekf` 任务约 **60.2% CPU**，
+    同时把 `imu` 任务饿到出现 checksum 错误；改为 **默认 `BOARD_EKF_AUTO_START=0`**、
+    查询失败 1 s 重试后，`cpu 1000` 为 **CPU busy 1.9%（ekf 0.3%）**、11 s 内 `imu` csum_err=0。
+    手动 `ekf start` 但无电机时约 **CPU busy 8.3%（ekf 6.4%）**，所以默认关闭；
+    接好 4 电机后再 `ekf start`；当前 `can` 无 TX 时 REC=255/LEC=1（总线无电机/终端，待接车）。
+  - 仍待实车：按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -234,8 +243,8 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
   **text 110100、data 41092、bss 46936**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
-  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；`heap` 新增 `imu`（512 字）与 `ekf`（1024 字）任务后
-  预计空闲约 **7–8KB**（待上板 `heap` 确认；加 `ekf` 前约 12KB）。
+  `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
+  默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
   （DWT CYCCNT 168MHz，`BSP/Src/Board_Perf.c`）；Shell `cpu [ms]`、`lograte [hz] [seconds]`。
   100Hz 64B 日志总 CPU busy 0.5%；500Hz 2.0%；空载 0.1%。
@@ -279,7 +288,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
 | [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
 | [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；EKF 与 Shell 台架共用 |
-| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：4 电机查询 + HWT101 + 6 状态 EKF/纯里程计快照；CAN 失败 100ms 重试 |
+| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：4 电机查询 + HWT101 + 6 状态 EKF/纯里程计快照；CAN 失败 1s 重试 |
 | [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
 | [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
@@ -637,3 +646,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   纯陀螺 yaw 0.56°，EKF 0.0132 m/0.14°（仿真非实车）。构建
   `text 110100 / data 41092 / bss 46936`，无 warning；机器未连，实车标定/验证待做；
   光流尚未接入。新增 [Docs/Localization.md](Docs/Localization.md)。
+- **2026-12-27（远程 CMSIS-DAP 烧录 + EKF 上板排查）**：识别 Horco CMSIS-DAP v2
+  （VID:PID `0xFAED:0x4870`，serial `700414658454`，UART=COM8）；OpenOCD 用
+  `interface/cmsis-dap.cfg` + `target/stm32f4x.cfg`；修复 `flash.sh` 的 MSYS `/mnt/<drive>`
+  路径转换后 `bash flash.sh --no-build -i cmsis-dap` 烧录 `Verified OK`。上板实测
+  `heap` 空闲 7784 B、HWT101 `imu status` ready=1/csum_err=0、`flow` ready=0（未接）。
+  **发现并修正**：`ekf` 上电自动查询在无电机时让 `ekf` 占 60.2% CPU 并导致 `imu` checksum
+  错误；改为 `BOARD_EKF_AUTO_START=0` 默认不查询、失败 1 s 重试；默认关闭时 `cpu 1000`
+  CPU busy 1.9%（ekf 0.3%），11 s 内 IMU csum_err=0；手动 `ekf start` 无电机仍约 8.3%
+  （ekf 6.4%）。当前 `can` 无电机/总线悬空：REC=255/LEC=1；接车后再标定 `ekf start`。

@@ -126,10 +126,11 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
   `imu status` 看实时 yaw/omega/帧计数/年龄，`imu live [ms]` 按帧打印；
   `imu test/decode` 保留解析器离线自测。`bench sensors` 同时统计 LC307 + HWT101 帧率。
 - **100 Hz 定位（当前无光流）**：`Board_Localization` 周期发 4 电机 ×（位置+速度+电流），
-  等 fresh（约 3 ms 超时，失败 100 ms 重试），用位置差算纯里程计、速度算车体 `[vx,vy,omega]`
+  等 fresh（约 3 ms 超时，失败 1 s 重试），用位置差算纯里程计、速度算车体 `[vx,vy,omega]`
   进 EKF，并用 HWT101 `yaw/omega` 校正；`Board_Motor` 统一 4 个电机对象，`ekf` 与台架
-  `motor` 命令共用。台架测电机前先 `ekf stop`，测完 `ekf start`。算法/标定见
-  [Docs/Localization.md](Docs/Localization.md)。
+  `motor` 命令共用。**默认不自动查询**（`BOARD_EKF_AUTO_START=0`），接好电机后
+  `ekf start`；无电机时自动运行实测会因 CAN 无应答让 `ekf` 任务占约 60% CPU，所以默认关闭。
+  台架测电机前先 `ekf stop`，测完 `ekf start`。算法/标定见 [Docs/Localization.md](Docs/Localization.md)。
 - **无运行期 malloc**：队列、订阅表、缓冲区全部静态分配。
 
 ## 快速开始
@@ -180,6 +181,9 @@ bash flash.sh              # Windows PowerShell / CMD
 
 脚本会自动查找 `openocd`（支持 `OPENOCD=/path/to/openocd` 覆盖）、
 `make`/`mingw32-make` 和 OpenOCD scripts 目录。需要 OpenOCD 0.12 或更新版本。
+已在 Horco 远程 CMSIS-DAP v2（`VID:PID=0xFAED:0x4870`，自带 UART=COM8）上验证
+`bash flash.sh --no-build -i cmsis-dap`：OpenOCD 用 `interface/cmsis-dap.cfg` + `target/stm32f4x.cfg`，
+`Verified OK`；脚本会把 MSYS 的 `/mnt/<盘符>/...` 自动转成 OpenOCD 可识别的 `D:/...`。
 
 也可以直接使用 STM32CubeProgrammer：
 

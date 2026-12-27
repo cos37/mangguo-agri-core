@@ -25,7 +25,7 @@
 `BSP/Src/Board_Localization.c` 创建 `ekf` 任务（prio 4、1024 字栈、100 Hz）：
 
 1. 周期开始发 4 电机 × 3 条查询：`0x36` 位置、`0x35` 速度、`0x27` 电流；
-2. 等位置+速度 fresh（最多约 3 ms；不阻塞 50 ms；失败后 100 ms 重试，避免无电机时每周期
+2. 等位置+速度 fresh（最多约 3 ms；不阻塞 50 ms；失败后 1 s 重试，避免无电机时每周期
    卡在 CAN 发送超时里）；无电机时仍按 100 Hz 跑陀螺仪预测；
 3. 位置差 → 轮端位移 → **纯里程计** `mecanum_odom_step()`（用于对比/诊断）；
 4. 速度 → 轮端线速度 → 车体 `[vx,vy,omega]` → EKF 轮速更新；
@@ -62,9 +62,11 @@ EKF        pos RMS 0.0132 m   yaw RMS 0.14 deg   v RMS 0.011 m/s
 | `ekf status` | EKF 位姿/速度、纯里程计、陀螺仪 yaw/omega、四轮速度/电流/位置、更新/丢拍计数 |
 | `ekf reset` | 下一周期把 EKF/里程计 yaw 对齐当前 HWT101 yaw，位置清零 |
 | `ekf stop` | 暂停 EKF 的 CAN 查询（台架电机测试前用） |
-| `ekf start` | 恢复 EKF 查询并自动 reset |
+| `ekf start` | 恢复 EKF 查询并自动 reset（默认关闭，接好电机后执行） |
 
-`ekf` 上电默认 **start**；如果只想做 `bench motor`，先 `ekf stop`。
+`ekf` 上电默认 **stop/不查询**（`BOARD_EKF_AUTO_START=0`）：实测没有电机应答时自动运行会
+让 `ekf` 任务占约 **60% CPU**（CAN 发送超时），所以接好 4 个电机并确认 CAN 正常后再
+`ekf start`；断电重启后需要重新 start。如果只想做 `bench motor`，保持 stop 即可。
 
 ## 5. 实车标定顺序（机器接上后）
 

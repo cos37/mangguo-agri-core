@@ -79,5 +79,8 @@
 #define BOARD_WHEEL_SIGN_RL     1.0f
 #define BOARD_IMU_YAW_SIGN      1.0f
 #define BOARD_IMU_OMEGA_SIGN    1.0f
+// 0 = 上电不自动查询电机，接好电机后 Shell `ekf start`；1 = 上电自动运行。
+// 实测无电机时自动运行会因 CAN 无应答/错误被动让 ekf 任务占约 60% CPU，先默认 0。
+#define BOARD_EKF_AUTO_START    0U
 
 #endif /* BOARD_CONFIG_H */
