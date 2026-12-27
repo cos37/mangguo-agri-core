@@ -237,8 +237,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     处于 error passive；EKF 关闭时 `txerr=0`，说明当前瓶颈是 CAN 物理层/高查询率下丢帧，
     而不是 EKF 算法。期间曾出现 stop 命令丢失（ID2/ID3 仍转），已重复 stop 并确认全部为 0；
     **接车测试时必须先解决终端/线束/丢帧，并验证 stop 可靠**。
-  - 仍待实车：确认前后左右物理方向、CAN 终端/丢帧、EKF 轮速数据、按
-    [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
+  - **用户补充（2026-12-27）**：四个电机来自不同车，**每个电机旋转正方向都可能不同**；
+    不能假设“左侧同一方向、右侧同一方向”，应逐个 ID 量出正转对应的轮子方向后再写
+    `BOARD_WHEEL_SIGN_FL/FR/RR/RL`；当前 FR/RR=-1 只是上一轮临时结果，按逐轮结果修正。
+  - 仍待实车：逐 ID 确认正方向、确认前后左右物理方向、CAN 终端/丢帧、EKF 轮速数据、
+    按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
