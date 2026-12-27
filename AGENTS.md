@@ -222,7 +222,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     查询失败 1 s 重试后，`cpu 1000` 为 **CPU busy 1.9%（ekf 0.3%）**、11 s 内 `imu` csum_err=0。
     手动 `ekf start` 但无电机时约 **CPU busy 8.3%（ekf 6.4%）**，所以默认关闭；
     接好 4 电机后再 `ekf start`；当前 `can` 无 TX 时 REC=255/LEC=1（总线无电机/终端，待接车）。
-  - 仍待实车：按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/陀螺方向/轮径/轮心距。
+  - **四轮动作测试阻塞（2026-12-27）**：`motor query` 只有 **ID1** 响应（`en=1`、`pos=11`、
+    `volt=23596mV`、`curr=61mA`、`ack=00/00`）；**ID2/3/4 无应答**（`en=0`、`volt=0`、
+    `query: one or more sends failed`，txerr 分别 18/26/24）。`can`：TEC=158、REC=105、
+    LEC=0、BOFF=0（error passive，只有单节点 ACK）。此时**未执行前后左右四轮动作**（只转一轮
+    会造成误动作）；需先确认 2/3/4 供电、CAN 接线/终端。`ekf` 仍默认关闭、`wheel ok=0`。
+  - 仍待实车：四轮动作 + 按 [Docs/Localization.md](Docs/Localization.md) 标定轮向/X 手性/
+    陀螺方向/轮径/轮心距。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
