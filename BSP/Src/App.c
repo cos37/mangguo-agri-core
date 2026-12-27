@@ -22,7 +22,7 @@
 #define APP_SHELL_TASK_PRIO    3U
 // 100Hz + 四轮全开指令应答时，每 10ms 有 8+ 个回传帧；RX 解析必须高于 EKF/控制，
 // 否则 CAN RX FIFO0 只有 3 帧，容易 overrun 导致 EKF 位置缺失/漏拍。
-#define APP_CANRX_TASK_PRIO    2U
+#define APP_CANRX_TASK_PRIO    6U
 
 static void App_LogoTask(void *arg);
 static void App_ShellTask(void *arg);

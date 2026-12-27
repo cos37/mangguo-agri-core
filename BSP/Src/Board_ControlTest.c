@@ -2,6 +2,8 @@
 #include "Board_ControlTest.h"
 #include "Board_Control.h"
 #include "Board_Localization.h"
+#include "Board_Motor.h"
+#include "emm42_motor.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <math.h>
@@ -29,6 +31,51 @@ static float Test_Wrap(float angle)
         angle += 6.28318531f;
     }
     return angle;
+}
+
+// 轮序与 EKF 一致：FL(1), FR(2), RL(4), RR(3)。每 200ms 查一次母线电压，
+// 电流由 EKF 10Hz 查询更新；记录测试期间最低母线电压/最大相电流，用于评估供电板压降。
+static uint32_t s_next_voltage_query;
+
+static void Test_SamplePower(uint32_t now, uint8_t force_query)
+{
+    static const uint8_t ids[4] = {BOARD_MOTOR_FL, BOARD_MOTOR_FR,
+                                   BOARD_MOTOR_RL, BOARD_MOTOR_RR};
+    uint8_t query = force_query;
+    uint8_t i;
+
+    if ((int32_t)(now - s_next_voltage_query) >= 0)
+    {
+        query = 1U;
+        s_next_voltage_query = now + 200U;
+    }
+    for (i = 0U; i < 4U; i++)
+    {
+        emm42_motor_t *motor = Board_Motor_GetPosition(ids[i]);
+        emm42_motor_snapshot_t snap;
+
+        if (motor == NULL)
+        {
+            continue;
+        }
+        if (query != 0U)
+        {
+            (void)emm42_motor_query_voltage(motor);
+        }
+        emm42_motor_get_snapshot(motor, &snap);
+        if (snap.bus_voltage_mv > 0U)
+        {
+            if ((s_result.vbus_min_mv[i] == 0U) ||
+                (snap.bus_voltage_mv < s_result.vbus_min_mv[i]))
+            {
+                s_result.vbus_min_mv[i] = snap.bus_voltage_mv;
+            }
+        }
+        if (snap.phase_current_ma > s_result.curr_max_ma[i])
+        {
+            s_result.curr_max_ma[i] = snap.phase_current_ma;
+        }
+    }
 }
 
 static uint8_t Test_GetPose(float *x, float *y, float *yaw)
@@ -74,6 +121,18 @@ static void Test_Task(void *arg)
     s_result.start_y = start_y;
     s_result.start_yaw = start_yaw;
 
+    // 静止/零速基线：先查一轮电压，250ms 后再采，作为供电板空载电压参考。
+    Test_SamplePower(HAL_GetTick(), 1U);
+    vTaskDelay(pdMS_TO_TICKS(250U));
+    Test_SamplePower(HAL_GetTick(), 1U);
+    {
+        uint8_t pi;
+        for (pi = 0U; pi < 4U; pi++)
+        {
+            s_result.vbus_rest_mv[pi] = s_result.vbus_min_mv[pi];
+        }
+    }
+
     for (loop = 0U; loop < s_loops; loop++)
     {
         float loop_x = 0.0f;
@@ -116,6 +175,7 @@ static void Test_Task(void *arg)
             }
             while (Board_Control_IsActive() != 0U)
             {
+                Test_SamplePower(HAL_GetTick(), 0U);
                 if ((s_stop_request != 0U) ||
                     ((int32_t)(HAL_GetTick() - deadline) >= 0))
                 {
@@ -218,6 +278,7 @@ int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeo
     }
 
     s_stop_request = 0U;
+    s_next_voltage_query = 0U;
     s_loops = loops;
     s_distance_m = distance_m;
     s_leg_timeout_ms = leg_timeout_ms;

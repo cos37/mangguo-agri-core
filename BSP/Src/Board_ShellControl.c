@@ -82,6 +82,8 @@ static const char *ShellControl_ReasonName(uint8_t reason)
             return "BUS";
         case BOARD_CONTROL_REASON_LQR:
             return "LQR";
+        case BOARD_CONTROL_REASON_YAW:
+            return "YAW";
         case BOARD_CONTROL_REASON_NONE:
         default:
             return "NONE";
@@ -145,6 +147,28 @@ static void ShellControl_TestStatus(Shell *shell)
                (long)(r.closure_m * 1000.0f), (long)(r.yaw_drift_rad * 57.29578f),
                (long)(r.max_leg_err_m * 1000.0f),
                (long)(r.max_leg_yaw_rad * 57.29578f));
+    shellPrint(shell,
+               "vbus_rest=[%u,%u,%u,%u]mV vbus_min=[%u,%u,%u,%u]mV\r\n",
+               (unsigned)r.vbus_rest_mv[0], (unsigned)r.vbus_rest_mv[1],
+               (unsigned)r.vbus_rest_mv[2], (unsigned)r.vbus_rest_mv[3],
+               (unsigned)r.vbus_min_mv[0], (unsigned)r.vbus_min_mv[1],
+               (unsigned)r.vbus_min_mv[2], (unsigned)r.vbus_min_mv[3]);
+    shellPrint(shell,
+               "drop=[%u,%u,%u,%u]mV curr_max=[%u,%u,%u,%u]mA (FL,FR,RL,RR)\r\n",
+               (unsigned)((r.vbus_rest_mv[0] > r.vbus_min_mv[0])
+                              ? (r.vbus_rest_mv[0] - r.vbus_min_mv[0])
+                              : 0U),
+               (unsigned)((r.vbus_rest_mv[1] > r.vbus_min_mv[1])
+                              ? (r.vbus_rest_mv[1] - r.vbus_min_mv[1])
+                              : 0U),
+               (unsigned)((r.vbus_rest_mv[2] > r.vbus_min_mv[2])
+                              ? (r.vbus_rest_mv[2] - r.vbus_min_mv[2])
+                              : 0U),
+               (unsigned)((r.vbus_rest_mv[3] > r.vbus_min_mv[3])
+                              ? (r.vbus_rest_mv[3] - r.vbus_min_mv[3])
+                              : 0U),
+               (unsigned)r.curr_max_ma[0], (unsigned)r.curr_max_ma[1],
+               (unsigned)r.curr_max_ma[2], (unsigned)r.curr_max_ma[3]);
     if (r.loops_done > 0U)
     {
         shellPrint(shell, "loop closures:");

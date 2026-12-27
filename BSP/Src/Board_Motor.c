@@ -1,4 +1,4 @@
-﻿// 四轮 Emm42 共享实例管理；不创建任务、不发周期命令。
+// 四轮 Emm42 共享实例管理；不创建任务、不发周期命令。
 #include "Board_Motor.h"
 #include "Board_Can.h"
 #include "Board_Config.h"
@@ -12,10 +12,11 @@
 #define BOARD_MOTOR_MAX_RPM       800.0f
 #define BOARD_MOTOR_ACK_MS        50U
 #define BOARD_MOTOR_ACK_RETRY     3U
-// 2026-12-27 实测：ID2（FR）正常速度/同步命令都执行，但指令应答（action ACK）恒为
-// 00/00；用户确认是为减少 CAN 占用而关闭了部分电机的指令应答反馈（不是 CAN 链路层
-// ACK；链路 ACK 由控制器硬件自动完成）。该轮仍重发 3 次后放行；其余三轮必须 ACK/02。
-#define BOARD_MOTOR_ACK_OPTIONAL_ID BOARD_MOTOR_ID_FR
+// 指令应答（Emm42 action ACK，非 CAN 链路 ACK）可选掩码：用户为降低高优先级电机
+// 对 ID3/ID4 命令的抢占，关闭了 ID1（FL）和 ID2（FR）的反馈；这两轮重发 3 次后放行。
+// ID3（RR）/ID4（RL）仍必须收到 ACK/02；若以后改回全开，把掩码改为 0 即可。
+#define BOARD_MOTOR_ACK_OPTIONAL_MASK \
+    ((1U << BOARD_MOTOR_ID_FL) | (1U << BOARD_MOTOR_ID_FR))
 
 typedef struct
 {
@@ -131,7 +132,11 @@ static const float s_sync_sign[BOARD_MOTOR_COUNT] =
 
 static uint8_t Board_Motor_AckOptional(const emm42_motor_t *motor)
 {
-    return ((motor != NULL) && (motor->id == BOARD_MOTOR_ACK_OPTIONAL_ID)) ? 1U : 0U;
+    if (motor == NULL)
+    {
+        return 0U;
+    }
+    return ((BOARD_MOTOR_ACK_OPTIONAL_MASK & (1UL << motor->id)) != 0UL) ? 1U : 0U;
 }
 
 static int Board_Motor_WaitAck(emm42_motor_t *motor)

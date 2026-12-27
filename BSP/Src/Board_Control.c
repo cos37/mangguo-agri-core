@@ -21,6 +21,12 @@
 #define BOARD_CONTROL_PERIOD_MS    20U
 // 用户实测 10 的加速延迟过大；按 Emm42 语义 acc=0 不做加减速曲线，速度指令直接生效。
 #define BOARD_CONTROL_ACC          0U
+// ACC=0 时电机不做曲线；在控制层做快速轮速斜坡（0.5m/s 约 80~100ms 到位），
+// 既减小提速延迟，又避免速度/ yaw 指令阶跃带来的 yaw 极限环。
+#define BOARD_CONTROL_WHEEL_SLEW_RPM_S 8000.0f
+// yaw 安全保护：偏差超过 25° 持续 500ms 立即停车（避免震荡/失控）。
+#define BOARD_CONTROL_YAW_ABORT_DEG 25.0f
+#define BOARD_CONTROL_YAW_ABORT_MS  500U
 #define BOARD_CONTROL_PI           3.14159265358979323846f
 #define BOARD_CONTROL_ARRIVE_M     0.008f  // 8 mm 到位判定
 #define BOARD_CONTROL_ARRIVE_MPS   0.03f
@@ -58,6 +64,8 @@ static uint8_t s_ready;
 static uint8_t s_settle_active;
 static uint32_t s_settle_start;
 static uint32_t s_wheel_lost_since;
+static uint32_t s_yaw_bad_since;
+static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
 
 static void Board_Control_Task(void *arg);
 
@@ -95,6 +103,8 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     Board_Control_Unlock();
     s_settle_active = 0U;
     s_wheel_lost_since = 0U;
+    s_yaw_bad_since = 0U;
+    memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
 }
 
 // 启动预检：EKF 必须在跑，且四轮 enable + 零速同步命令都能收到 02 ACK。
@@ -171,6 +181,8 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     Board_Control_Unlock();
     s_settle_active = 0U;
     s_wheel_lost_since = 0U;
+    s_yaw_bad_since = 0U;
+    memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     return BOARD_CONTROL_OK;
 }
 
@@ -211,6 +223,9 @@ void Board_Control_Init(void)
     s_lqr.kp_y = 1.0f;
     s_lqr.max_vx = 0.50f;
     s_lqr.max_vy = 0.50f;
+    // 0.5m/s 时给 yaw 留轮速余量：max_omega 从 1.5 降到 1.0 rad/s（差速 ±0.105m/s），
+    // 前进 0.5 + yaw 0.105 = 0.605m/s → 约 776rpm，低于 800rpm 上限，避免缩放削 yaw。
+    s_lqr.max_omega = 1.0f;
 
     memset(&s_cmd, 0, sizeof(s_cmd));
     memset(&s_status, 0, sizeof(s_status));
@@ -302,6 +317,8 @@ void Board_Control_Stop(void)
     Board_Control_Unlock();
     s_settle_active = 0U;
     s_wheel_lost_since = 0U;
+    s_yaw_bad_since = 0U;
+    memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
 
     (void)Board_Motor_StopAll();
     (void)Board_Motor_EnableAll(0U, 0U);
@@ -390,6 +407,27 @@ static void Board_Control_Task(void *arg)
         {
             s_wheel_lost_since = 0U;
         }
+        {
+            const float yaw_err_now = Board_Control_Wrap(cmd.yaw_ref - loc.yaw);
+            if (fabsf(yaw_err_now) >
+                (BOARD_CONTROL_YAW_ABORT_DEG * BOARD_CONTROL_PI / 180.0f))
+            {
+                if (s_yaw_bad_since == 0U)
+                {
+                    s_yaw_bad_since = HAL_GetTick();
+                }
+                else if ((HAL_GetTick() - s_yaw_bad_since) >=
+                         BOARD_CONTROL_YAW_ABORT_MS)
+                {
+                    Board_Control_Abort(BOARD_CONTROL_REASON_YAW);
+                    continue;
+                }
+            }
+            else
+            {
+                s_yaw_bad_since = 0U;
+            }
+        }
 
         pose.x = loc.x;
         pose.y = loc.y;
@@ -438,6 +476,28 @@ static void Board_Control_Task(void *arg)
             // 轮端线速度 m/s -> 轮端 rpm；Board_Motor 内部再乘 5.18 并处理轮向符号。
             wheel_rpm[i] = wheel_mps[i] * 60.0f /
                            (2.0f * BOARD_CONTROL_PI * BOARD_WHEEL_RADIUS_M);
+        }
+        {
+            // 控制层快速斜坡：ACC=0 时避免轮速/yaw 指令阶跃；8000rpm/s 下 0.5m/s
+            // 约 80ms 到位，比 Emm42 acc=10 的机械加速延迟小，同时给 yaw 环留相位裕度。
+            const float max_delta =
+                BOARD_CONTROL_WHEEL_SLEW_RPM_S *
+                ((float)BOARD_CONTROL_PERIOD_MS / 1000.0f);
+            for (i = 0U; i < 4U; i++)
+            {
+                float target = wheel_rpm[i];
+                float current = s_ramp_rpm[i];
+                if (target > (current + max_delta))
+                {
+                    target = current + max_delta;
+                }
+                else if (target < (current - max_delta))
+                {
+                    target = current - max_delta;
+                }
+                s_ramp_rpm[i] = target;
+                wheel_rpm[i] = target;
+            }
         }
         // 50Hz 稳定基线：每拍四轮同步触发，四轮应答异步回传。
         (void)send_cycle;

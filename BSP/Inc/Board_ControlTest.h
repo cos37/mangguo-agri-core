@@ -41,6 +41,12 @@ typedef struct
     float max_leg_yaw_rad;    // 各段到位时 eyaw 绝对值的最大值
     float loop_closure_m[BOARD_CONTROL_TEST_MAX_LOOPS];
     float loop_yaw_rad[BOARD_CONTROL_TEST_MAX_LOOPS];
+
+    // 供电板/电机母线观测（轮序 FL,FR,RL,RR）：测试期间母线最低电压、最大相电流。
+    // vbus_rest 为测试开始前（静止、电机未使能/零速）的母线电压；0 表示未采到。
+    uint16_t vbus_rest_mv[4];
+    uint16_t vbus_min_mv[4];
+    uint16_t curr_max_ma[4];
 } Board_ControlTest_Result_t;
 
 int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeout_ms);
