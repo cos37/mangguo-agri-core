@@ -277,7 +277,15 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     缩放；`move` 到位/超时自动停，`vel` 超时停。EKF 查询 15ms/100ms 重试、wheel_ok 允许
     500ms 丢失；控制发送失败下一拍重试（不立即 abort）。
   - **实车修正**：HWT101 的 yaw/omega 正方向与 LQR 的 CCW 约定相反（raw 四轮 +40 时
-    HWT101 yaw +16°，物理上左前/右后反向 = CW）；`BOARD_IMU_YAW_SIGN/OMEGA_SIGN` 改 **-1**。
+    HWT101 yaw +16°，物理上左前/右后反向 = CW）；**用户已确认 HWT101 确实装反/反了**；
+    `BOARD_IMU_YAW_SIGN/OMEGA_SIGN` 改 **-1**。
+  - **指令应答反馈**：用户确认为减少 CAN 占用，主动关闭了部分电机的指令应答（Emm42 协议层
+    `F6 02`），不是 CAN 链路层 ACK；实测 ID2（FR）=00/00 但执行，ID1/3/4 仍 F6/02。
+    当前仅 ID2 特判为可选 ACK；若还关闭了其他 ID，需扩展 `BOARD_MOTOR_ACK_OPTIONAL_ID`
+    为掩码/列表。**用户准备重新打开所有电机应答**；Emm42 菜单 `Response` 选
+    `None/Receive/Reached/Both/Other`，本工程速度+同步推荐 **`Receive`**（若用位置模式到位
+    回报用 `Both`），不要 `None/Reached`；校验保持 0x6B、CAN 1M、ID1~4。改完先确认
+    `motor query 2` 为 `F6/02`，再回归 bench/50Hz LQR，最后试 100Hz。
     50Hz 用 dt=0.02s 重算 K（`K_v=2.4495/K_yaw=10.834/K_omega=1.9707`）、外环 `kp=1.0`、
     限速 0.25m/s。之前 10ms K/kp2.5/0.4m/s 在延迟下超调 42mm，100Hz CAN 负载更差。
   - **实车闭环通过**（60Ω 终端；`bench move fwd 60 800` PASS）：
@@ -287,6 +295,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     - `control move 0 300 12000`：TARGET 9.14s，误差 3mm，yaw 0.5°，TEC 25。
     四轮到位后自动 disable；EKF wheel_ok=1，missed 累计 100；heap 空闲 4512B。
   - 构建通过（无 warning）：`text 119540 / data 41096 / bss 47512`；已烧录（`--speed 500`）。
+  - **TX 队列改为 TX 邮箱空中断驱动（2026-12-27 晚，待上电验证）**：`emm42_send_packet` 只入
+    32 帧队列并立即 kick；`Board_Can` 打开 `CAN1_TX_IRQn` + `CAN_IT_TX_MAILBOX_EMPTY`，
+    `HAL_CAN_TxMailbox0/1/2CompleteCallback` 调 `emm42_motor_tx_isr()` 继续泵队列。
+    **避免用户踩过的坑**：队列空时 ISR 直接返回、不留常驻 active 状态；每次 enqueue 重新
+    kick；3 邮箱满时由 TX 空中断接力。构建 `text 119812 / data 41096 / bss 48288`，
+    无 warning；当前板子断电，尚未上电验证。用户同时把四轮指令应答全开（Response=Receive）。
   - 试过 CAN TX 队列状态机（32 帧队列 + canrx 1ms + prio 6）：bench PASS 但 EKF 漏拍
     （TEC 63、missed 858），已回退直发；ID2 action ACK 恒 00/00 但执行 → 仅 ID2 重发 3 次后
     放行；触发为广播 FF66 + addressed ID1。**仍待做：100Hz（控制帧队列/EKF 直发）、地毯/
@@ -310,7 +324,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 119540、data 41096、bss 47512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 119812、data 41096、bss 48288**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`

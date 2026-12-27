@@ -24,6 +24,29 @@ static volatile uint16_t g_emm42_rx_count;
 static emm42_motor_rx_notify_t g_emm42_rx_notify;
 static void *g_emm42_rx_notify_context;
 
+/* TX 队列 + 状态机：
+   - 发送命令只负责入队，并在入队后 kick 一次（emm42_tx_pump），绝不阻塞等邮箱；
+   - 3 个 TX 邮箱发完后由 CAN TX 邮箱空中断回调 emm42_motor_tx_isr() 继续泵队列；
+   - 队列为空时 ISR 直接返回，不留下“必须等下一次中断才触发”的卡死状态：
+     下一次 enqueue 会再次 kick。
+   注意：TX 中断里要调用 HAL_CAN_AddTxMessage，因此 pump 在关中断临界区内
+   完成“取队首 + 占邮箱”，避免任务与 ISR 同时抢 mailbox。 */
+typedef struct
+{
+    emm42_motor_t *motor;
+    CAN_HandleTypeDef *hcan;
+    uint32_t ext_id;
+    uint8_t dlc;
+    uint8_t data[8];
+} emm42_tx_frame_t;
+
+static emm42_tx_frame_t g_emm42_tx_queue[EMM42_TX_QUEUE_SIZE];
+static volatile uint16_t g_emm42_tx_head;
+static volatile uint16_t g_emm42_tx_tail;
+static volatile uint16_t g_emm42_tx_count;
+
+static void emm42_tx_pump(void);
+
 static uint32_t emm42_enter_critical(void)
 {
     uint32_t primask = __get_PRIMASK();
@@ -210,10 +233,8 @@ void emm42_motor_deinit(emm42_motor_t *motor)
 static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
                              const uint8_t *data, uint8_t length)
 {
-    CAN_TxHeaderTypeDef header = {0};
-    uint8_t tx_data[8] = {0};
-    uint32_t mailbox = 0U;
-    uint32_t start;
+    emm42_tx_frame_t *slot;
+    uint32_t primask;
 
     if ((motor == NULL) || (motor->hcan == NULL) || (data == NULL) ||
         (length == 0U) || (length > 8U))
@@ -221,40 +242,76 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
         return -1;
     }
 
-    header.ExtId = ext_id;
-    header.IDE = CAN_ID_EXT;
-    header.RTR = CAN_RTR_DATA;
-    header.DLC = length;
-    header.TransmitGlobalTime = DISABLE;
-    memcpy(tx_data, data, length);
+    primask = emm42_enter_critical();
+    if (g_emm42_tx_count >= EMM42_TX_QUEUE_SIZE)
+    {
+        emm42_exit_critical(primask);
+        motor->tx_error_count++;
+        return -1;
+    }
+    slot = &g_emm42_tx_queue[g_emm42_tx_head];
+    slot->motor = motor;
+    slot->hcan = motor->hcan;
+    slot->ext_id = ext_id;
+    slot->dlc = length;
+    memcpy(slot->data, data, length);
+    g_emm42_tx_head = (uint16_t)((g_emm42_tx_head + 1U) % EMM42_TX_QUEUE_SIZE);
+    g_emm42_tx_count++;
+    emm42_exit_critical(primask);
 
-    start = HAL_GetTick();
+    /* kick：入队后立刻尝试占 mailbox。即使当前 3 个邮箱都满，之后 TX 空中断
+       会继续泵；若队列被 ISR 排空且随后中断到来，下一次入队仍会重新 kick。 */
+    emm42_tx_pump();
+    return 0;
+}
+
+/* 从队首取帧并尽量填满空闲 TX 邮箱。任务上下文（enqueue kick）和 TX 邮箱
+   空中断上下文都会调用；队列空或没有空邮箱时立即返回，不等待、不阻塞。 */
+static void emm42_tx_pump(void)
+{
     for (;;)
     {
-        uint32_t primask = emm42_enter_critical();
-        if (HAL_CAN_GetTxMailboxesFreeLevel(motor->hcan) > 0U)
+        emm42_tx_frame_t frame;
+        CAN_TxHeaderTypeDef header = {0};
+        uint32_t mailbox = 0U;
+        uint32_t primask;
+        HAL_StatusTypeDef status;
+
+        primask = emm42_enter_critical();
+        if (g_emm42_tx_count == 0U)
         {
-            HAL_StatusTypeDef status = HAL_CAN_AddTxMessage(motor->hcan, &header,
-                                                            tx_data, &mailbox);
             emm42_exit_critical(primask);
-            if (status == HAL_OK)
+            return;
+        }
+        frame = g_emm42_tx_queue[g_emm42_tx_tail];
+        if (HAL_CAN_GetTxMailboxesFreeLevel(frame.hcan) == 0U)
+        {
+            emm42_exit_critical(primask);
+            return;
+        }
+        g_emm42_tx_tail = (uint16_t)((g_emm42_tx_tail + 1U) % EMM42_TX_QUEUE_SIZE);
+        g_emm42_tx_count--;
+
+        header.ExtId = frame.ext_id;
+        header.IDE = CAN_ID_EXT;
+        header.RTR = CAN_RTR_DATA;
+        header.DLC = frame.dlc;
+        header.TransmitGlobalTime = DISABLE;
+        status = HAL_CAN_AddTxMessage(frame.hcan, &header, frame.data, &mailbox);
+        if (status != HAL_OK)
+        {
+            if (frame.motor != NULL)
             {
-                return 0;
+                frame.motor->tx_error_count++;
             }
         }
-        else
-        {
-            emm42_exit_critical(primask);
-        }
-
-        if ((HAL_GetTick() - start) >= EMM42_TX_TIMEOUT_MS)
-        {
-            break;
-        }
+        emm42_exit_critical(primask);
     }
+}
 
-    motor->tx_error_count++;
-    return -1;
+void emm42_motor_tx_isr(void)
+{
+    emm42_tx_pump();
 }
 
 /* 把一个不含地址的命令拆包并通过 CAN 发出。 */

@@ -13,8 +13,10 @@
  * - 校验字节默认固定为 0x6B（Emm42 出厂默认）。只有长响应的单帧部分会被解析，
  *   多帧配置读取命令不在此库解析范围内。
  * - 电机状态由 RX 任务更新；其它任务通过 emm42_motor_get_snapshot() 取一致副本。
- * - 发送直接调用 HAL_CAN_AddTxMessage，最多等待 EMM42_TX_TIMEOUT_MS 获取空闲
- *   邮箱；命令函数请在任务上下文调用，不要在 ISR 里调用。
+ * - 发送先进入固定容量 TX 队列；入队时 kick 一次，之后由 CAN TX 邮箱空中断
+ *   （HAL_CAN_TxMailboxXCompleteCallback → emm42_motor_tx_isr()）继续排空。
+ *   命令函数不阻塞等邮箱；队列为空时 ISR 只返回，下一次入队会重新 kick。
+ *   命令函数请在任务上下文调用，不要在 ISR 里调用。
  *
  * 电机地址 0 是广播地址；emm42_motor_init() 不允许 id=0。
  */
@@ -30,7 +32,7 @@ extern "C" {
 
 #define EMM42_MAX_MOTORS        16U
 #define EMM42_RX_QUEUE_SIZE     32U
-#define EMM42_TX_TIMEOUT_MS     5U
+#define EMM42_TX_QUEUE_SIZE     32U
 #define EMM42_CHECKSUM_BYTE     0x6BU
 
 /* 方向：00 = CW，01 = CCW */
@@ -197,6 +199,11 @@ void emm42_motor_can_rx_isr(CAN_HandleTypeDef *hcan);
 
 /* 在任务上下文调用，解析队列里的原始帧并更新电机状态。 */
 void emm42_motor_process_rx(void);
+
+/* 在 HAL_CAN_TxMailbox0/1/2CompleteCallback() 的 ISR 上下文调用：
+   该中断说明 TX 邮箱刚空出来，继续从 TX 队列取帧发送。
+   队列为空时直接返回；下一次入队会重新 kick，不会把发送卡死。 */
+void emm42_motor_tx_isr(void);
 
 /* 可选：ISR 入队后调用该钩子。钩子内应使用 FromISR API；传 NULL 取消通知。 */
 void emm42_motor_set_rx_notify(emm42_motor_rx_notify_t notify, void *context);

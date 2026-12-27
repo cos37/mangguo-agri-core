@@ -225,6 +225,10 @@ motor query 1
   并打开 CAN1_RX0 中断。`HAL_CAN_RxFifo0MsgPendingCallback` 只调用
   `emm42_motor_can_rx_isr()` 入队；`App_CanRxTask` 收到任务通知后调用
   `emm42_motor_process_rx()` 解析状态。其它任务用 `emm42_motor_get_snapshot()` 取副本。
+  **发送侧**：Emm42 驱动用 32 帧 TX 队列，命令入队后立即 kick；`Board_Can1_Start()` 额外
+  打开 `CAN1_TX_IRQn` 和 `CAN_IT_TX_MAILBOX_EMPTY`，`HAL_CAN_TxMailbox0/1/2CompleteCallback`
+  调用 `emm42_motor_tx_isr()` 继续泵队列；队列空时 ISR 只返回，下一次入队重新 kick，
+  避免“队列空后 TX 中断到来就再也不发”的死锁（`CAN1_TX_IRQHandler` 在 `Board_Can.c`）。
   `Board_Motor_Init()` 启动后注册 4 个电机：FL=1、FR=2、RR=3、RL=4（ID 宏在
   `Board_Config.h`）；Shell `motor` 与 `Board_Localization` 共用这些实例。若改接线/ID，
   修改 `BOARD_MOTOR_ID_*`，并同步 `Board_Motor` 的轮位映射。
@@ -261,7 +265,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 119540、data 41096、bss 47512，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 119812、data 41096、bss 48288，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

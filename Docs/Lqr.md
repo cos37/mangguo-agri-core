@@ -106,6 +106,16 @@ control stop
 - EKF 丢失/无效、LQR 参数错误、CAN 发送失败 → 立即停四轮并 disable，记录原因；
 - 启动预检与 `bench move` 共用“四轮 ACK 齐全才触发”的安全原则。实测 **ID2（FR）action ACK 恒为
   `00/00` 但命令会执行**，因此仅对 ID2 重发 3 次后放行；ID1/3/4 仍需 `02`。
+  **用户已确认：为减少 CAN 占用，主动关闭了部分电机的“指令应答反馈”**；这是 Emm42 协议层
+  应答（如 `F6 02`），不是 CAN 链路层 ACK（硬件自动，不能关）。若还有 ID1/3/4 中任一关闭，
+  需把 `BOARD_MOTOR_ACK_OPTIONAL_ID` 扩展为掩码/列表，否则预检会拦。
+- **Emm42 Response 菜单选项**（手册 Rev1.3 第 22 页）：`None / Receive / Reached / Both / Other`。
+  本工程是**速度 + 同步触发**控制：推荐四轮全部 **`Receive`**（默认；控制动作回确认帧，
+  如 `F6 02`）；若以后还要用位置模式并需要到位回报，用 **`Both`**。不要选 `None`（无反馈）
+  或 `Reached`（速度命令不回确认，预检会拦）；`Other` 仅在位置模式只回到位、其它动作回确认。
+  校验保持 `0x6B`、CAN 1Mbps、ID 1~4 不变。全开 `Receive` 在 100Hz 只多约 4 帧/10ms
+  （约 1% 总线）；100Hz 当前瓶颈仍是控制/EKF 帧调度与 3 邮箱，不是这 4 个确认帧。
+  改完先 `motor query 2` 确认 `ack=F6/02`，再跑 `bench move`、50Hz LQR，最后再试 100Hz。
 - 触发：广播 `00 FF 66` **加单独 addressed ID1**（广播曾漏 ID1）；相比逐轮 4 帧触发，TEC 从
   113 降到 0~53。`bench move` 60rpm/800ms 四轮均转、位置变化约 27k counts、yaw 变化 0.38°。
 
@@ -170,9 +180,16 @@ text 119540 / data 41096 / bss 47512
 ### 5.4 过程记录
 
 - 50Hz 首测（10ms K/kp2.5/0.4m/s）超调，4s 误差 42mm；100Hz 因 CAN 负载更差，回退 50Hz。
-- 试过 CAN TX 队列状态机（32 帧 + canrx 1ms 排空 + prio 6）：bench PASS，但 EKF 漏拍严重
+- 试过 **轮询式** CAN TX 队列（32 帧 + canrx 1ms 排空 + prio 6）：bench PASS，但 EKF 漏拍严重
   （TEC 63、missed 858），已回退直发；保留发送失败重试、EKF 15ms/100ms、wheel_ok 500ms 容忍。
-- 待继续：100Hz 需“控制帧走队列 + EKF 直发”或邮箱空中断；地毯/高速、tau 辨识、ID2 ACK。
+- **当前实现（2026-12-27 晚，待上电验证）**：改为 **TX 邮箱空中断驱动队列**：
+  - `emm42_send_packet` 只入 32 帧静态队列并立即 kick；不阻塞等邮箱；
+  - `Board_Can` 使能 `CAN1_TX_IRQn` + `CAN_IT_TX_MAILBOX_EMPTY`，TX 完成回调调用
+    `emm42_motor_tx_isr()` 继续泵队列；
+  - **防止“队列空后卡死”**：ISR 在队列空时直接返回，不设“只能等中断再发”的常驻状态；
+    每次 enqueue 都重新 kick；3 个邮箱满时由 TX 空中断接力；
+  - 构建 `text 119812 / data 41096 / bss 48288`，无 warning；**尚未上电验证**。
+- 待继续：上电后先 `bench move`，全 ACK 50Hz LQR，再试 100Hz；地毯/高速、tau 辨识、ID2 ACK 根因。
 
 ## 6. 限制与待确认
 

@@ -76,7 +76,11 @@ if (snapshot.pos_fresh != 0U)
 - 其它任务不要裸读结构体字段；用 `emm42_motor_get_snapshot()`（关中断拷贝）或读单个
   32 位字段。快照 getter 内部关中断，更新时间也被关中断保护。
 - `emm42_motor_set_rx_notify()` 的钩子在 ISR 里调用，内部只能用 FromISR API。
-- 命令函数会最多等待 `EMM42_TX_TIMEOUT_MS` 获取空闲发送邮箱，应在任务上下文调用。
+- 发送走 **TX 队列**（`EMM42_TX_QUEUE_SIZE=32`），命令函数只入队并在入队后 **kick** 一次，
+  不再阻塞等邮箱；`emm42_motor_tx_isr()` 由 `HAL_CAN_TxMailbox0/1/2CompleteCallback()`
+  在 TX 邮箱空中断里调用，继续泵队列。队列为空时 ISR 直接返回，下一次入队会重新 kick，
+  不会出现“队列空后 TX 中断到来就再也不发”的卡死；见 [Board_Can.c](../../BSP/Src/Board_Can.c)
+  对 `CAN1_TX_IRQn` 和 `CAN_IT_TX_MAILBOX_EMPTY` 的使能。
 - 同一个 CAN 总线上的命令请由一个任务串行发送，避免多包命令的包序号交错。
 - 默认校验字节为 `0x6B`（`EMM42_CHECKSUM_BYTE`）；若电机菜单改过校验方式，需要同步改约定。
 - 查询结果是异步的；长响应（多帧）不解析。
