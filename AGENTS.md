@@ -247,6 +247,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     这是短距离、无打滑地面结果，继续验证长距离/原地转/地毯。此前 EKF 失败原因是每拍
     12 帧查询 + 速度测量在 CAN 丢帧时放大误差；已由位置查询+实际 dt 修复。
   - 仍待实车：长距离/原地转/地毯、轮径/轮心距精确标定、光流接入、CAN 线束/终端复核。
+- [x] 2026-12-27 **SerialShell 串口终端（子智能体交付）**：`Tools/SerialShell/`，Python 3 +
+  Tkinter + 随附 pyserial；每键立即发送，Tab=`09`、Backspace=`7F`、Delete=`ESC[3~`、
+  方向键=`ESC[A/B/C/D`、Enter 仅 CR；ANSI 清屏/颜色/滚动/日志/复制粘贴。49 项测试 + smoke
+  全过；主智能体用其 SerialLink 在真实 COM8 验证 Delete（`helpp`←Delete→`help`）和 Tab
+  （`im`→`imu`）。启动 `Tools/SerialShell/start_serial_shell.bat`；详见 README/TEST_REPORT。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -327,6 +332,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3，U14)，已由 `Board_Imu` 绑定** |
 | [Docs/BenchTest.md](Docs/BenchTest.md) | 电机/传感器台架测试步骤、预期输出、结果记录表（HWT101/LC307/bench） |
 | [Docs/Localization.md](Docs/Localization.md) | EKF 数据流、参数、`ekf` 命令、实车标定顺序（轮向/X 手性/陀螺方向/轮径/轮心距） |
+| [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/) | 空目录，为后续 LQR 预留，待确认 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
@@ -692,3 +698,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   前/后/左/右车体系位移约 +0.117/-0.114/+0.115/-0.114m，与纯里程计差约 1cm；CAN TEC 回
   0~8；构建 `text 110148 / data 41092 / bss 47256`。用户确认轮向定义：FL/RL 正、FR/RR 负，
   与 `BOARD_WHEEL_SIGN_FL/FR/RR/RL=+1/-1/-1/+1` 一致。
+- **2026-12-27（SerialShell 串口终端）**：子智能体交付 `Tools/SerialShell`（Python/Tkinter +
+  随附 pyserial）：每键立即发送、Tab/Delete/Backspace/方向键/历史、ANSI、日志；49 项测试 +
+  smoke 全过；主智能体用 SerialLink 在真实 COM8 验证 Delete/Tab；启动
+  `start_serial_shell.bat`。详见 `Tools/SerialShell/README.md`、`TEST_REPORT.md`。

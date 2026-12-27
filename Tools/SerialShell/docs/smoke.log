@@ -1,0 +1,14 @@
+SMOKE PASS: mock auto-connected
+SMOKE PASS: initial prompt rendered
+SMOKE PASS: printable keys sent immediately
+SMOKE PASS: Tab byte 0x09 sent
+SMOKE PASS: Enter sent as CR only 0x0D
+SMOKE PASS: Tab completion + command output rendered
+SMOKE PASS: Backspace/Delete/Left/Up byte mapping
+SMOKE PASS: ANSI clear screen (ESC[2J/H) rendered prompt
+SMOKE PASS: no escape garbage on screen
+SMOKE PASS: raw hex bytes sent
+SMOKE PASS: raw bytes executed as command
+SMOKE PASS: timestamped RX/TX log written
+SMOKE RESULT: PASS
+SMOKE LOG: # Mangguo SerialShell log | # started: 2026-12-27 18:29:27.815 | # mode: MOCK (no serial)

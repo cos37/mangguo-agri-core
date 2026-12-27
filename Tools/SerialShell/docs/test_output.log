@@ -1,0 +1,56 @@
+test_normalize_paste_cr_only (test_keymap_terminal.HelperTests) ... ok
+test_parse_hex_bytes (test_keymap_terminal.HelperTests) ... ok
+test_arrows (test_keymap_terminal.KeymapTests) ... ok
+test_backspace_accepts_07f (test_keymap_terminal.KeymapTests) ... ok
+test_cancel_line_workaround (test_keymap_terminal.KeymapTests) ... ok
+test_ctrl_and_alt_local_actions (test_keymap_terminal.KeymapTests) ... ok
+test_delete_is_esc_3_tilde (test_keymap_terminal.KeymapTests) ... ok
+test_enter_is_cr_only (test_keymap_terminal.KeymapTests) ... ok
+test_escape_and_insert_are_not_forwarded_blindly (test_keymap_terminal.KeymapTests) ... ok
+test_home_end_are_repeated_arrows (test_keymap_terminal.KeymapTests) ... ok
+test_modifier_keys_do_not_send (test_keymap_terminal.KeymapTests) ... ok
+test_page_scroll_and_special (test_keymap_terminal.KeymapTests) ... ok
+test_printable_immediate (test_keymap_terminal.KeymapTests) ... ok
+test_tab (test_keymap_terminal.KeymapTests) ... ok
+test_256_and_truecolor_and_background (test_keymap_terminal.TerminalTests) ... ok
+test_backspace_move_then_overwrite (test_keymap_terminal.TerminalTests) ... ok
+test_clear_screen_and_home (test_keymap_terminal.TerminalTests) ... ok
+test_colors_and_bold_spans (test_keymap_terminal.TerminalTests) ... ok
+test_control_bytes_are_dropped_not_displayed (test_keymap_terminal.TerminalTests) ... ok
+test_crlf_and_lf_and_cr_overwrite (test_keymap_terminal.TerminalTests) ... ok
+test_cursor_position_and_movement (test_keymap_terminal.TerminalTests) ... ok
+test_dsr_and_alt_screen_are_ignored (test_keymap_terminal.TerminalTests) ... ok
+test_echo_and_prompt_without_local_duplication (test_keymap_terminal.TerminalTests) ... ok
+test_erase_line_modes (test_keymap_terminal.TerminalTests) ... ok
+test_erase_scrollback_only_mode_3 (test_keymap_terminal.TerminalTests) ... ok
+test_erase_to_end_of_line (test_keymap_terminal.TerminalTests) ... ok
+test_local_clear_clears_everything (test_keymap_terminal.TerminalTests) ... ok
+test_scrollback_and_clear_screen_preserves_history (test_keymap_terminal.TerminalTests) ... ok
+test_split_escape_and_utf8_across_chunks (test_keymap_terminal.TerminalTests) ... ok
+test_style_does_not_leak_into_plain_after_reset (test_keymap_terminal.TerminalTests) ... ok
+test_tab_expands_to_stop (test_keymap_terminal.TerminalTests) ... ok
+test_unknown_sequences_are_swallowed (test_keymap_terminal.TerminalTests) ... ok
+test_wrap_deferred_at_last_column (test_keymap_terminal.TerminalTests) ... ok
+test_dtr_rts_control (test_serial_loopback.LoopbackTests) ... ok
+test_invalid_open_arguments (test_serial_loopback.LoopbackTests) ... ok
+test_loopback_roundtrip_and_close (test_serial_loopback.LoopbackTests) ... ok
+test_port_enumeration_is_read_only (test_serial_loopback.LoopbackTests) ... ok
+test_send_without_open (test_serial_loopback.LoopbackTests) ... ok
+test_connect_disconnect_ui_and_focus (test_ui.MockUITests) ... ok
+test_copy_paste_and_select_all (test_ui.MockUITests) ... ok
+test_ctrl_c_cancel_line_and_ctrl_l_local_clear (test_ui.MockUITests) ... ok
+test_delete_semantics_and_history (test_ui.MockUITests) ... ok
+test_home_and_end_emulated_with_arrows (test_ui.MockUITests) ... ok
+test_raw_hex_logging_and_clear (test_ui.MockUITests) ... ok
+test_realtime_keys_and_no_local_echo_duplication (test_ui.MockUITests) ... ok
+test_tab_completion_and_enter_cr_only (test_ui.MockUITests) ... ok
+test_disconnected_keys_are_not_buffered_or_sent (test_ui.RealStartupTests) ... ok
+test_real_mode_defaults_and_no_auto_connect (test_ui.RealStartupTests) ... ok
+test_smoke_cli_exits_zero (test_ui.SmokeCLITests) ... ok
+
+----------------------------------------------------------------------
+Ran 49 tests in 8.906s
+
+OK
+
+SUMMARY: run=49 failures=0 errors=0 skipped=0

@@ -214,6 +214,17 @@ mingw32-make -C Test/led_blink
 可做纯色/彩条/棋盘格/方向角标和 SPI 分频测试。屏幕方向测试已确认：白块出现在右下，
 当前旋转方向正确。**右半屏有硬件拉扯：同一张图放右侧会拉伸变形，放左侧正常**，所以默认放左侧。
 
+### SerialShell 串口终端（替代通用串口助手）
+
+板子的 LetterShell 支持 Tab 补全、Delete、左右移动、上下历史；通用串口助手要按 Enter 才发送
+整行，且会吞掉 Tab/Delete。新增 [Tools/SerialShell](Tools/SerialShell/README.md)：
+Windows 下双击 `Tools/SerialShell/start_serial_shell.bat`，默认 **COM8 / 115200 / 8N1**，手动点
+“连接”；**每按一个键立即发送**、不做本地行缓冲/回显，Tab 不跳焦点，Backspace/Delete/方向键/上下
+历史按 LetterShell 真实字节发送，支持 ANSI 清屏/颜色、复制粘贴和日志。已用 Mock/回环跑过
+**49 项测试**，并在真实 COM8 上验证了 Delete（`helpp` + ← + Delete → 执行 `help`）和 Tab
+（`im` + Tab → `imu`）；详见 [Tools/SerialShell/README.md](Tools/SerialShell/README.md) 与
+[TEST_REPORT.md](Tools/SerialShell/TEST_REPORT.md)。Python 3 + Tkinter + 随附 pyserial，无需安装。
+
 ### FatFs 日志（`Board_Log`）
 
 面向后续传感器记录和手动日志：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务，4 KB 批量写入
