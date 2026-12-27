@@ -3,7 +3,14 @@
 #include "Board_Can.h"
 #include "Board_Config.h"
 #include "can.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include <math.h>
 #include <string.h>
+
+#define BOARD_MOTOR_MAX_RPM       600.0f
+#define BOARD_MOTOR_ACK_MS        50U
+#define BOARD_MOTOR_ACK_RETRY     3U
 
 typedef struct
 {
@@ -104,4 +111,164 @@ uint8_t Board_Motor_Count(void)
         }
     }
     return count;
+}
+
+// 四轮同步/使能接口。轮速顺序统一为 FL, FR, RL, RR（与 EKF/麦轮运动学一致）。
+static const Board_Motor_Pos_t s_sync_pos[BOARD_MOTOR_COUNT] =
+{
+    BOARD_MOTOR_FL, BOARD_MOTOR_FR, BOARD_MOTOR_RL, BOARD_MOTOR_RR
+};
+
+static const float s_sync_sign[BOARD_MOTOR_COUNT] =
+{
+    BOARD_WHEEL_SIGN_FL, BOARD_WHEEL_SIGN_FR, BOARD_WHEEL_SIGN_RL, BOARD_WHEEL_SIGN_RR
+};
+
+static int Board_Motor_WaitAck(emm42_motor_t *motor)
+{
+    uint32_t start = HAL_GetTick();
+
+    while ((HAL_GetTick() - start) < BOARD_MOTOR_ACK_MS)
+    {
+        emm42_motor_snapshot_t snap;
+        emm42_motor_get_snapshot(motor, &snap);
+        // 手册：成功返回 XX Fx 02 6B，条件不满足返回 XX Fx E2 6B；E2 不能当成功。
+        if ((snap.ack_fresh != 0U) && (snap.last_cmd_status == 0x02U))
+        {
+            return 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2U));
+    }
+    return -1;
+}
+
+int Board_Motor_StopAll(void)
+{
+    uint32_t i;
+    uint32_t round;
+    int rc = 0;
+
+    // 立即停发送两遍，降低单帧丢失后电机继续转的概率。
+    for (round = 0U; round < 2U; round++)
+    {
+        for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+        {
+            emm42_motor_t *motor = Board_Motor_GetPosition(s_sync_pos[i]);
+            if ((motor == NULL) || (emm42_motor_stop(motor) != 0))
+            {
+                rc = -1;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(5U));
+    }
+    return rc;
+}
+
+int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack)
+{
+    uint32_t i;
+    int rc = 0;
+
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        emm42_motor_t *motor = Board_Motor_GetPosition(s_sync_pos[i]);
+        uint8_t ok = 0U;
+        uint32_t attempt;
+
+        if (motor == NULL)
+        {
+            rc = -1;
+            break;
+        }
+        for (attempt = 0U; attempt < BOARD_MOTOR_ACK_RETRY; attempt++)
+        {
+            if (emm42_motor_set_enable(motor, (enable != 0U) ? 1U : 0U) != 0)
+            {
+                vTaskDelay(pdMS_TO_TICKS(5U));
+                continue;
+            }
+            if ((wait_ack == 0U) || (Board_Motor_WaitAck(motor) == 0))
+            {
+                ok = 1U;
+                break;
+            }
+        }
+        if (ok == 0U)
+        {
+            rc = -1;
+        }
+    }
+    return rc;
+}
+
+int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
+                                uint8_t wait_ack)
+{
+    uint32_t i;
+    emm42_motor_t *motors[BOARD_MOTOR_COUNT];
+    uint16_t speeds[BOARD_MOTOR_COUNT];
+    uint8_t dirs[BOARD_MOTOR_COUNT];
+
+    if (wheel_rpm == NULL)
+    {
+        return -1;
+    }
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        float motor_rpm;
+
+        motors[i] = Board_Motor_GetPosition(s_sync_pos[i]);
+        if (motors[i] == NULL)
+        {
+            return -1;
+        }
+        if (!isfinite(wheel_rpm[i]))
+        {
+            return -1;
+        }
+        // 轮端 rpm -> 电机轴 rpm，再按实车轮向符号取正/反。
+        motor_rpm = wheel_rpm[i] * BOARD_GEAR_RATIO * s_sync_sign[i];
+        if (fabsf(motor_rpm) > BOARD_MOTOR_MAX_RPM)
+        {
+            return -1;
+        }
+        speeds[i] = (uint16_t)(fabsf(motor_rpm) + 0.5f);
+        dirs[i] = (motor_rpm < 0.0f) ? EMM42_DIR_CCW : EMM42_DIR_CW;
+    }
+
+    // 逐轮下发 sync=1 的速度并等 ACK；单帧丢失/应答超时就重发该轮，
+    // 只有四轮都确认后才广播 FF 66，避免只触发到一部分电机。
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        uint8_t ok = 0U;
+        uint32_t attempt;
+
+        for (attempt = 0U; attempt < BOARD_MOTOR_ACK_RETRY; attempt++)
+        {
+            if (emm42_motor_set_speed(motors[i], dirs[i], speeds[i], acc,
+                                      EMM42_SYNC_ENABLE) != 0)
+            {
+                vTaskDelay(pdMS_TO_TICKS(5U));
+                continue;
+            }
+            if ((wait_ack == 0U) || (Board_Motor_WaitAck(motors[i]) == 0))
+            {
+                ok = 1U;
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5U));
+        }
+        if (ok == 0U)
+        {
+            (void)Board_Motor_StopAll();
+            return -1;
+        }
+    }
+
+    if (emm42_motor_sync_trigger(motors[0]) != 0)
+    {
+        (void)Board_Motor_StopAll();
+        return -1;
+    }
+    return 0;
 }

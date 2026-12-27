@@ -22,4 +22,11 @@ emm42_motor_t *Board_Motor_GetPosition(Board_Motor_Pos_t pos);
 int Board_Motor_Register(uint8_t id);
 uint8_t Board_Motor_Count(void);
 
+// 四轮同步/使能接口：轮速顺序 FL, FR, RL, RR（与 EKF 一致），单位是轮子 rpm，
+// 正数 = 车前进时该轮方向；内部按 BOARD_WHEEL_SIGN_* 换算成电机原始方向。
+// SetWheelRpmSync 先给四轮下发 sync=1 的速度，再广播 FF 66 同步触发。
+int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack);
+int Board_Motor_StopAll(void);
+int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc, uint8_t wait_ack);
+
 #endif /* BOARD_MOTOR_H */

@@ -109,11 +109,41 @@ bench motor: PASS (reply=1/1)
 ID 是否匹配、CAN1 终端电阻/接线、电机供电、`can` 的 TEC/REC/BOFF/ESR、`motor query <id>`。
 电机只应低速点动；确认方向/位置后再做更高转速或位置模式测试。
 
+### 4.1 多机同步控制（2026-12-27 新增）
+
+Emm42 手册 6.5：先给各轮发 `sync=1` 的速度/位置命令，逐轮应答应为 `XX F6 02 6B`；
+最后发 `00 FF 66 6B`（广播）或 `01 FF 66 6B`（指定地址）同步触发。驱动 API：
+`Board_Motor_SetWheelRpmSync()`（轮序 FL,FR,RL,RR、轮端 rpm、按轮向符号换算、逐轮 ACK
+后广播）；台架命令：
+
+```text
+ekf stop
+bench move fwd 80 1200     # 四轮同步前进
+bench move back 80 1200
+bench move left 80 1200
+bench move right 80 1200
+bench trigger 1            # 单电机同步调试：先 motor speed 1 80 10 sync
+```
+
+`bench move` 的安全门禁：四轮 `sync=1` 速度都必须收到 `ack status=02` 后才广播 `FF 66`；
+任何一轮 ACK 失败就停止、**不触发**，避免只转一部分轮子。
+
+2026-12-27 实测：
+- 单电机 sync 协议已验证：`motor enable 1 1` → `motor speed 1 80 10 sync` 返回
+  `ack=F6/02`（未触发前 speed=0）→ `bench trigger 1` 后位置/速度开始变化；`bench trigger 0`
+  广播也能触发；随后 `motor stop 1`。
+- **四轮 `bench move` 暂被 CAN 长帧丢包卡住**：四轮 enable/sync 速度帧（DLC 5/7）在
+  TEC 126~182 时丢失，`bench move` 报 `sync ACK/trigger failed (no motion)`，位置不变，
+  安全门禁生效；只有一次绕过 ACK 的试验出现仅 ID2 转动（已改回 ACK 门禁）。
+  位置查询（DLC 2）在同样总线上可 100Hz 无丢帧（EKF `missed=0`）；优先检查
+  **CAN 两端 120Ω 终端、线束屏蔽/共地、电机电源**；修好后再验证 `bench move` 四向。
+
 ## 5. 结果记录
 
 | 日期 | 板子 | 电机 | HWT101 | LC307 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-26 | 未连接 | 待测 | 待测 | 待测 | 代码/构建通过；离线解析已验证 |
+| 2026-12-27 | 远程 CMSIS-DAP | 四轮应答；单电机 sync 已验证；四轮 `bench move` 受 CAN 长帧丢包阻塞 | ready/csum_err=0 | 待接 | 见 [Localization.md](Localization.md) EKF 四向结果 |
 
 上板后把 `imu status`、`flow status`、`bench sensors 2000`、`bench motor 1 60 1000` 的输出
 补充到本表，并更新 [AGENTS.md](../AGENTS.md)。

@@ -264,6 +264,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `imu status` / `imu live [ms]` / `imu init` | HWT101 实时快照、按帧打印、重新初始化 USART2 |
 | `bench sensors [ms]` | 同时采样 LC307 + HWT101，打印帧率/PASS/FAIL（默认 2 s） |
 | `bench motor <id> [rpm] [ms]` | 自动测试一台 Emm42：enable → speed → query → stop/disable（默认 60 rpm / 1 s） |
+| `bench move <fwd\|back\|left\|right> [rpm] [ms]` | 四轮 `sync=1` 预置 + `FF 66` 同步触发；四轮 ACK 齐才触发，默认 80 rpm / 1.2 s |
+| `motor speed <id> <rpm> [acc] [sync]` / `bench trigger [id]` | 单电机同步测试：预置 `sync=1` 速度后广播（0）或指定地址（1..255）`FF 66` 触发 |
 | `ekf status` | EKF/纯里程计/陀螺仪/四轮速度、电流、位置与更新计数 |
 | `ekf reset` / `ekf start` / `ekf stop` | 对齐 yaw/清位置；暂停/恢复 EKF 的 CAN 查询（台架电机测试前先 stop） |
 | `flow status` / `flow test [ms]` / `flow init` | LC307 快照、实时帧、后台重新初始化 |

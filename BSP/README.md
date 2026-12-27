@@ -168,6 +168,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `imu init` | 重新初始化 USART2 / HWT101 接收 |
 | `bench sensors [ms]` | 同时采样 LC307 + HWT101，打印帧率/PASS/FAIL（无模块时最多等 6 s） |
 | `bench motor <id> [rpm] [ms]` | 自动测试 Emm42：enable → speed → query → stop/disable（默认 60 rpm/1 s，rpm ±1..600） |
+| `bench move <fwd\|back\|left\|right> [rpm] [ms]` | 四轮同步：`Board_Motor_SetWheelRpmSync` 逐轮 `sync=1` + ACK 后广播 `FF 66`；四轮不齐不触发 |
+| `bench trigger [0..255]` | 广播/指定地址 `FF 66` 同步触发（单电机同步调试用） |
 | `flow status` | LC307 快照：ready/valid、帧数、校验/格式/无效帧、config 重试、数据年龄、最新帧 |
 | `flow test [ms]` | 在时间窗内每来一帧打印一次（默认 1000 ms，最大 10000 ms） |
 | `flow init` | 请求后台重新监听/配置 LC307 |
@@ -254,7 +256,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 110148、data 41092、bss 47256，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 112500、data 41092、bss 47256，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

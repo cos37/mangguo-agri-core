@@ -2,8 +2,10 @@
 // 这些命令只用于台架调试，不参与控制逻辑；正式业务请直接调用驱动库 API。
 #include "Board_Shell.h"
 #include "Board_Can.h"
+#include "Board_Config.h"
 #include "Board_Flow.h"
 #include "Board_Imu.h"
+#include "Board_Localization.h"
 #include "Board_Motor.h"
 #include "shell.h"
 #include "main.h"
@@ -230,16 +232,21 @@ static int Shell_CmdMotor(int argc, char **argv)
     {
         long acc = SHELL_MOTOR_DEFAULT_ACC;
         uint8_t dir;
+        uint8_t sync = EMM42_SYNC_DISABLE;
 
         if ((argc < 4) || (Shell_ParseLong(argv[3], &value) != 0))
         {
-            shellPrint(shell, "usage: motor speed <id> <rpm> [acc]\r\n");
+            shellPrint(shell, "usage: motor speed <id> <rpm> [acc] [sync]\r\n");
             return -1;
         }
         if ((argc >= 5) && (Shell_ParseLong(argv[4], &acc) != 0))
         {
             shellPrint(shell, "motor speed: bad acc\r\n");
             return -1;
+        }
+        if ((argc >= 6) && (strcmp(argv[5], "sync") == 0))
+        {
+            sync = EMM42_SYNC_ENABLE;
         }
         dir = (value < 0) ? EMM42_DIR_CCW : EMM42_DIR_CW;
         if (value < 0)
@@ -255,7 +262,7 @@ static int Shell_CmdMotor(int argc, char **argv)
                                      emm42_motor_set_speed(motor, dir,
                                                            (uint16_t)value,
                                                            (uint8_t)acc,
-                                                           EMM42_SYNC_DISABLE));
+                                                           sync));
     }
     if (strcmp(verb, "pos") == 0)
     {
@@ -846,6 +853,150 @@ static int Shell_BenchMotor(Shell *shell, int argc, char **argv)
     return 0;
 }
 
+// 发送广播 FF 66，触发所有已用 sync=1 预置速度/位置的电机（台架单轮同步测试用）。
+static int Shell_BenchTrigger(Shell *shell, int argc, char **argv)
+{
+    static const uint8_t trigger_cmd[3] = {0xFFU, 0x66U, EMM42_CHECKSUM_BYTE};
+    long id = 0; /* 0 = 广播；1..255 = 指定地址 */
+    emm42_motor_t *motor;
+    int rc;
+
+    if ((argc >= 3) && (Shell_ParseLong(argv[2], &id) != 0))
+    {
+        shellPrint(shell, "bench trigger: bad id\r\n");
+        return -1;
+    }
+    if ((id < 0) || (id > 255))
+    {
+        shellPrint(shell, "bench trigger: id 0..255 (0=broadcast)\r\n");
+        return -1;
+    }
+    if (id == 0)
+    {
+        motor = Board_Motor_GetPosition(BOARD_MOTOR_FL);
+    }
+    else
+    {
+        motor = Shell_MotorFind(id);
+    }
+    if (motor == NULL)
+    {
+        shellPrint(shell, "bench trigger: motor not registered\r\n");
+        return -1;
+    }
+    rc = emm42_motor_send_raw(motor, (uint8_t)id, trigger_cmd,
+                              (uint8_t)sizeof(trigger_cmd));
+    shellPrint(shell, "bench trigger: %s (addr=%ld)\r\n",
+               (rc == 0) ? "sent" : "send failed", id);
+    return rc;
+}
+
+// 四轮同步台架动作：先用 sync=1 下发四轮轮速，再广播 FF 66 同步触发。
+// 方向参数使用物理车体方向；轮向符号由 Board_Motor 统一处理。
+static int Shell_BenchMove(Shell *shell, int argc, char **argv)
+{
+    static const float dir_sign[4][4] =
+    {
+        { 1.0f,  1.0f,  1.0f,  1.0f}, /* fwd: FL FR RL RR */
+        {-1.0f, -1.0f, -1.0f, -1.0f}, /* back */
+        {-1.0f,  1.0f,  1.0f, -1.0f}, /* left: FL- FR+ RL+ RR- */
+        { 1.0f, -1.0f, -1.0f,  1.0f}  /* right: FL+ FR- RL- RR+ */
+    };
+    const char *dir_name;
+    long rpm = 80;
+    long duration_ms = 1200;
+    uint32_t dir_index;
+    uint32_t i;
+    float wheel_rpm[4];
+    int rc;
+
+    if (argc < 3)
+    {
+        shellPrint(shell,
+                   "usage: bench move <fwd|back|left|right> [motor_rpm] [ms]\r\n");
+        return -1;
+    }
+    if (strcmp(argv[2], "fwd") == 0)
+    {
+        dir_index = 0U;
+        dir_name = "fwd";
+    }
+    else if (strcmp(argv[2], "back") == 0)
+    {
+        dir_index = 1U;
+        dir_name = "back";
+    }
+    else if (strcmp(argv[2], "left") == 0)
+    {
+        dir_index = 2U;
+        dir_name = "left";
+    }
+    else if (strcmp(argv[2], "right") == 0)
+    {
+        dir_index = 3U;
+        dir_name = "right";
+    }
+    else
+    {
+        shellPrint(shell, "bench move: dir must be fwd|back|left|right\r\n");
+        return -1;
+    }
+    if ((argc > 3) && (Shell_ParseLong(argv[3], &rpm) != 0))
+    {
+        shellPrint(shell, "bench move: bad rpm\r\n");
+        return -1;
+    }
+    if ((argc > 4) && (Shell_ParseLong(argv[4], &duration_ms) != 0))
+    {
+        shellPrint(shell, "bench move: bad duration\r\n");
+        return -1;
+    }
+    if ((rpm < 1) || (rpm > 600) || (duration_ms < 200) || (duration_ms > 5000))
+    {
+        shellPrint(shell, "bench move: rpm 1..600, ms 200..5000\r\n");
+        return -1;
+    }
+    if (Board_Localization_IsEnabled() != 0U)
+    {
+        shellPrint(shell, "bench move: EKF is running; run ekf stop first\r\n");
+        return -1;
+    }
+
+    // 输入 rpm 是电机轴 rpm；Board_Motor_SetWheelRpmSync 接收轮端 rpm。
+    for (i = 0U; i < 4U; i++)
+    {
+        wheel_rpm[i] = dir_sign[dir_index][i] * ((float)rpm / BOARD_GEAR_RATIO);
+    }
+    shellPrint(shell,
+               "bench move: dir=%s motor_rpm=%ld ms=%ld; sync enable->set->trigger->stop\r\n",
+               dir_name, rpm, duration_ms);
+    // 使能帧只做 best effort（有些电机 enable 应答会丢，但命令已生效）；真正的门禁是
+    // 四轮 sync=1 速度都必须 ACK，之后才广播 FF 66，确保不会只触发一部分电机。
+    rc = Board_Motor_EnableAll(1U, 0U);
+    if (rc != 0)
+    {
+        shellPrint(shell, "bench move: enable send failed\r\n");
+        (void)Board_Motor_StopAll();
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS(100U));
+    rc = Board_Motor_SetWheelRpmSync(wheel_rpm, 10U, 1U);
+    if (rc != 0)
+    {
+        shellPrint(shell, "bench move: sync ACK/trigger failed (no motion)\r\n");
+        (void)Board_Motor_StopAll();
+        (void)Board_Motor_EnableAll(0U, 0U);
+        return -1;
+    }
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)duration_ms));
+    (void)Board_Motor_StopAll();
+    vTaskDelay(pdMS_TO_TICKS(100U));
+    shellPrint(shell, "bench move: stop sent\r\n");
+    (void)Board_Motor_EnableAll(0U, 0U);
+    shellPrint(shell, "bench move: %s\r\n", rc == 0 ? "PASS" : "FAIL");
+    return 0;
+}
+
 static int Shell_CmdBench(int argc, char **argv)
 {
     Shell *shell = Board_Shell_Get();
@@ -853,7 +1004,8 @@ static int Shell_CmdBench(int argc, char **argv)
     if (argc < 2)
     {
         shellPrint(shell,
-                   "bench sensors [ms] | bench motor <id> [rpm] [ms]\r\n");
+                   "bench sensors [ms] | bench motor <id> [rpm] [ms] | "
+                   "bench move <fwd|back|left|right> [rpm] [ms]\r\n");
         return 0;
     }
     if (strcmp(argv[1], "sensors") == 0)
@@ -864,7 +1016,17 @@ static int Shell_CmdBench(int argc, char **argv)
     {
         return Shell_BenchMotor(shell, argc, argv);
     }
-    shellPrint(shell, "bench sensors [ms] | bench motor <id> [rpm] [ms]\r\n");
+    if (strcmp(argv[1], "move") == 0)
+    {
+        return Shell_BenchMove(shell, argc, argv);
+    }
+    if (strcmp(argv[1], "trigger") == 0)
+    {
+        return Shell_BenchTrigger(shell, argc, argv);
+    }
+    shellPrint(shell,
+               "bench sensors [ms] | bench motor <id> [rpm] [ms] | "
+               "bench move <fwd|back|left|right> [rpm] [ms]\r\n");
     return 0;
 }
 

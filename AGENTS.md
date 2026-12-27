@@ -212,7 +212,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   - 主机仿真 `Model/KF/test/test_mecanum_ekf.c`（35 s，轮速噪声、左右 1% 打滑、陀螺偏置/
     噪声、yaw 跨 ±π）：纯里程计 pos RMS **0.354 m**/yaw **11.80°**；纯陀螺 yaw **0.56°**；
     EKF pos **0.0132 m**/yaw **0.14°**/v **0.011 m/s**（仿真，非实车）。
-  - 构建 `text 110148 / data 41092 / bss 47256`，无 warning。
+  - 构建 `text 112500 / data 41092 / bss 47256`，无 warning。
   - **上板（2026-12-27，远程 CMSIS-DAP）**：识别到 Horco CMSIS-DAP v2（VID:PID `0xFAED:0x4870`，
     serial `700414658454`，自带 UART=COM8）；`flash.sh -i cmsis-dap --no-build` 修正 MSYS
     `/mnt/<drive>` 路径后烧录 `Verified OK`。`heap` 空闲 **7784 B**；HWT101 `imu status`
@@ -252,6 +252,19 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   方向键=`ESC[A/B/C/D`、Enter 仅 CR；ANSI 清屏/颜色/滚动/日志/复制粘贴。49 项测试 + smoke
   全过；主智能体用其 SerialLink 在真实 COM8 验证 Delete（`helpp`←Delete→`help`）和 Tab
   （`im`→`imu`）。启动 `Tools/SerialShell/start_serial_shell.bat`；详见 README/TEST_REPORT。
+- [x] 2026-12-27 **Emm42 多机同步控制（板级 + 台架）**：新增 `Board_Motor_SetWheelRpmSync`
+  （轮序 FL/FR/RL/RR、轮端 rpm、轮向符号、逐轮 `sync=1` 并等 `F6/02` ACK 后才广播
+  `FF 66`；任一 ACK 失败不触发）、`Board_Motor_EnableAll/StopAll`；Shell 新增
+  `bench move <fwd|back|left|right> [rpm] [ms]`、`bench trigger [0..255]`、
+  `motor speed <id> <rpm> [acc] [sync]`。
+  - 单电机同步已验证：`motor speed 1 80 10 sync` 得 `ack=F6/02`，`bench trigger 1`
+    后位置/速度变化，`bench trigger 0` 也能触发；`motor stop 1` 停止。
+  - **四轮 `bench move` 暂被 CAN 长帧丢包阻塞**：enable/sync 速度帧（DLC5/7）在
+    TEC 126~182 时丢失，`bench move` 报 `sync ACK/trigger failed (no motion)`、位置不变；
+    只有绕过 ACK 的一次试验出现仅 ID2 转（已恢复 ACK 门禁）。位置查询 DLC2 仍稳定
+    （EKF missed=0）；需先查 CAN 120Ω 终端/线束/电机电源。
+  - 远程 CMSIS-DAP 烧录 2MHz 曾卡住，`flash.sh --speed 500` 可恢复（本次用 500k 烧录）。
+  - 构建 `text 112500 / data 41092 / bss 47256`。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -271,7 +284,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 110148、data 41092、bss 47256**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 112500、data 41092、bss 47256**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -702,3 +715,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   随附 pyserial）：每键立即发送、Tab/Delete/Backspace/方向键/历史、ANSI、日志；49 项测试 +
   smoke 全过；主智能体用 SerialLink 在真实 COM8 验证 Delete/Tab；启动
   `start_serial_shell.bat`。详见 `Tools/SerialShell/README.md`、`TEST_REPORT.md`。
+- **2026-12-27（Emm42 同步控制）**：新增 `Board_Motor_SetWheelRpmSync`（逐轮 sync=1、
+  ACK 后 `FF 66` 触发）、`bench move`/`bench trigger`/`motor speed ... sync`；单电机 sync
+  已验证（F6/02、地址/广播触发）；四轮 `bench move` 因 CAN 长帧丢包 ACK 不齐，安全门禁
+  阻止触发，待查 120Ω 终端/线束；`flash.sh --speed 500` 可恢复 2MHz 卡住的烧录。
