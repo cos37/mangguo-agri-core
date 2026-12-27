@@ -94,6 +94,11 @@ EKF        pos RMS 0.0132 m   yaw RMS 0.14 deg   v RMS 0.011 m/s
    应按 O 型改 `mecanum_forward/inverse` 的符号，不能只改电机方向。
 3. **陀螺仪方向**：手动把车逆时针转 90°；`ekf status` 的 `gyro yaw` 应增加约 +90°；
    若减小，`BOARD_IMU_YAW_SIGN` 改 `-1.0f`，omega 同步改 `BOARD_IMU_OMEGA_SIGN`。
+   **2026-12-27 实测修正**：raw 四轮 `+40`（物理左前/右后反向 = 车体顺时针）时 HWT101
+   yaw 增大（+16°），即 HWT101 的 yaw 正方向与 LQR 约定的 CCW 相反；若不取反，LQR 的正
+   yaw 误差会命令负 omega → raw 四轮 + → yaw 继续增大而发散。当前
+   `BOARD_IMU_YAW_SIGN = BOARD_IMU_OMEGA_SIGN = -1.0f`，`ekf status` 的 yaw 已按
+   **CCW 为正**；LQR 0.1m/0.3m 直行/横移闭环验通过。
 4. **里程计方向/尺度**：直推 1 m、横推 1 m、原地转 90°/360°，对比 `ekf status` 的 `odom`
    与 `ekf`；修正轮径（`BOARD_WHEEL_DIAMETER_M`）和轮心距（`BOARD_WHEELBASE_M`/`BOARD_TRACK_WIDTH_M`）。
 5. **打滑/地毯**：先记录 `ekf status` 的 `missed`、四轮电流和轮速；当前电流只做快照，

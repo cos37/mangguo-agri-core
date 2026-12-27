@@ -18,7 +18,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
 | 定位 | `Model/KF`：X 型麦轮里程计 + HWT101 6 状态 EKF（纯 C）；`Board_Localization` 100 Hz 任务（prio 4/1024 字）、`Board_Motor` 4 电机共享实例；光流未接入；见 [Docs/Localization.md](../Docs/Localization.md) |
-| 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 任务（当前 50Hz，prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；启动前四轮 enable/零速同步 ACK 预检；见 [Docs/Lqr.md](../Docs/Lqr.md) |
+| 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 任务（50Hz，prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；实车 0.1m/0.3m 直行横移全部 TARGET（误差 3~5mm）；**IMU yaw/omega 符号 -1**；见 [Docs/Lqr.md](../Docs/Lqr.md) |
 
 ### 引脚映射
 
@@ -261,7 +261,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 119460、data 41096、bss 47512，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 119540、data 41096、bss 47512，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

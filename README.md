@@ -297,7 +297,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] LC307 光流解析/配置库 + `Board_Flow`：离线帧解析/错误帧拒绝/`flow` 命令/构建通过；实机待接线验证
 - [x] 自动台架测试命令：`bench sensors [ms]`、`bench motor <id> [rpm] [ms]`（已编译，待上板执行）
 - [x] **100 Hz 定位 EKF**（2026-12-27）：`Model/KF` 6 状态 EKF + X 型麦轮里程计；`Board_Motor`、`Board_Localization`、`ekf` 命令；主机 35 s 仿真通过（纯里程计 pos RMS 0.354 m → EKF 0.011 m，yaw 11.8° → 0.14°）；实车短距离四向已跑通，长距离/原地转/地毯待测
-- [x] **直行/横行 LQR**（2026-12-27）：`Model/Lqr` 内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；9 场景 × 5 种子主机仿真通过（直行/横移/保持/初始 yaw 0.5rad/扰动，位置约 1mm、yaw <0.1°）；`Board_Control` 控制任务 + `control` 命令；主机仿真通过；实车 50Hz 首测能跑 0.1m 但超调（4s 后误差约 42mm），100Hz 更差；**闭环调参进行中**；见 [Docs/Lqr.md](Docs/Lqr.md)
+- [x] **直行/横行 LQR**（2026-12-27）：`Model/Lqr` 内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；9 场景 × 5 种子主机仿真通过；`Board_Control` 控制任务 + `control` 命令；**实车 50Hz 闭环通过**：直行/横移 0.1m 与 0.3m 全部 TARGET，位置误差 3~5mm、yaw 保持 ±1°、TEC 0~25；关键修正 `BOARD_IMU_YAW_SIGN/OMEGA_SIGN=-1`；见 [Docs/Lqr.md](Docs/Lqr.md)
 - [x] Shell 测试命令（`motor` / `can` / `imu` / `flow` / `logo` / `lcdtest` / `log`）
 - [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；**4-bit/24MHz 纯 DMA（PFCTRL + 4-beat）**；详见 [Docs/Logging.md](Docs/Logging.md)
 - [x] **日志 CPU 占用实测**（2026-12-26）：100 Hz 64 B/条总 CPU busy **0.5%**（log 0.2%），500 Hz **2.0%**；空载 0.1%；`cpu`/`lograte` 可复测

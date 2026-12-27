@@ -1,8 +1,9 @@
 # 直行/横行 LQR 控制（`Model/Lqr` + `Board_Control`）
 
-> 状态（2026-12-27 晚）：**主机仿真 `TEST PASS`；固件已上板；50Hz 闭环首次实车测试能跑完 0.1m 命令，
-> 但未收敛（超调、4s 后误差约 42mm），100Hz 因 CAN 负载更差；继续调参/降低 CAN 负载。**
-> 四轮同步 `bench move` 已 PASS（广播+ID1 触发、ID2 action ACK 可选）。
+> 状态（2026-12-27 晚）：**主机仿真 `TEST PASS`；固件上板；50Hz 实车闭环已通过**
+> （直行/横移 0.1m 与 0.3m，全部 TARGET、位置误差 3~5mm、yaw 保持 ±1°、TEC 0~25）。
+> 关键修正：**HWT101 yaw/omega 符号实测与 LQR 约定相反**，`BOARD_IMU_YAW_SIGN/OMEGA_SIGN`
+> 已改为 **-1**；同时 50Hz 用 `dt=0.02` 的 K、外环 `kp=1.0`、限速 0.25m/s。
 >
 > 用户确认的比赛运动模式（2026-12-27）：场地内**基本没有拐弯**；跨垄用**横移**；
 > 主要就是**直行或横行 + 保持 yaw**。因此不实现复杂曲线/原地转路径，保留转向能力但不作主场景。
@@ -21,10 +22,10 @@ X 型麦轮逆运动学（FL,FR,RL,RR）
 Board_Motor_SetWheelRpmSync：四轮 sync=1 预置 + FF 66 同步触发
 ```
 
-- 控制任务 `ctrl` 优先级 **5**（高于 EKF 4 / Shell 3），栈 768 字；**当前实车周期暂定 50Hz（20ms）**：
-  100Hz 下每拍 6 帧（4 速度 + 2 触发）+ EKF 4 帧/10ms，TEC 89、EKF 漏拍 201、0.1m 只走 44mm；
-  50Hz 下 TEC 53、漏拍 90、0.1m 走到 143mm、误差约 42mm（有超调，未到位）。
-  `Model/Lqr` 的 K 仍按 `dt=0.01s` 计算；50Hz 需后续用 `set_plant(0.02,...)` 重算或改回 100Hz 并降低 CAN 负载。
+- 控制任务 `ctrl` 优先级 **5**（高于 EKF 4 / Shell 3），栈 768 字；**当前实车周期 50Hz（20ms）**。
+  100Hz 下每拍 6 帧（4 速度 + 2 触发）+ EKF 4 帧/10ms，CAN 负载高（TEC 89、EKF missed 201、
+  0.1m 只走 44mm），因此 LQR 以 50Hz 验证通过；`Board_Control_Init` 使用按 `dt=0.02s` 重算的
+  K（`K_v=2.4495`、`K_yaw=10.834`、`K_omega=1.9707`），外环 `kp=1.0`、限速 0.25m/s。
 - 车体系：x 前、y 左、yaw 逆时针；与 `Model/KF` 一致。
 - `yaw_ref` 在每条命令内保持**当前 yaw**；`omega_ref=0`，不主动转弯。
 - **位置模式**：`control move <dx_mm> <dy_mm> [ms]` 相对当前车体移动（dx 前、dy 左），
@@ -139,28 +140,39 @@ control stop
 2026-12-27 本地构建通过、无 warning：
 
 ```text
-text 119460 / data 41096 / bss 47512
+text 119540 / data 41096 / bss 47512
 ```
 
 新增 `ctrl` 任务（prio 5、768 字栈）与 `control` 命令；已用 `--speed 500` 烧录上板。
 上板实测 `heap` 空闲 **4512B**（控制任务 + mutex + 参数；仍可运行）。
 
-### 5.3 实车首测（2026-12-27 晚，60Ω 终端；**未完全通过**）
+### 5.3 实车闭环（2026-12-27 晚，60Ω 终端；**通过**）
 
-- `bench move fwd 60 800` PASS：四轮位置各变化约 +27k/-27k/-27k/+28k counts，
-  yaw -13.815°→-14.199°（-0.38°）；TEC 96。
-- `ekf start` 后 `wheel_ok=1`；`control move 100 0 4000`：
-  - 50Hz：4s 超时；目标 (44,-89)mm，实际 (61,-129)mm；误差 (-17,+39)mm ≈ **42mm**；
-    yaw -63.7°→-64.0°；TEC 53；EKF missed 90；**超调，未触发 8mm 到位**。
-  - 100Hz：TEC 89、missed 201，0.1m 命令只走 44mm，更差；暂回退 50Hz。
-- 期间尝试过 **CAN TX 队列状态机**（32 帧队列 + canrx 1ms 排空 + prio 6）：
-  - `bench move` 可 PASS；但 EKF 位置查询在队列路径下漏拍严重（TEC 63、missed 858），
-    已回退为直接发送；控件层保留“发送失败下一拍重试”、EKF 查询 15ms/100ms 重试、
-    wheel_ok 500ms 容忍。
-- **待解决**：0.1m 闭环超调/未收敛（LQR K 按 10ms、实际 20ms；执行器 tau 未辨识；
-  CAN 负载/丢帧）；ID2 action ACK 缺失；TEC 在控制中 53~89。
-- 下一步：按 20ms 重算 K、降低每拍 CAN 帧数（或仅控制帧走 TX 队列）、测 tau/阶跃、
-  先 0.05m 小步标定；不要直接跑长距离。
+前提修正：
+- **HWT101 yaw 符号**：raw 四轮 `+40` 实测 HWT101 yaw **增大**，但该轮向物理上是左前/右后
+  反向（车体 CW），LQR 要 CCW 为正；不取反时正 yaw 误差 → 负 omega → raw 四轮 + → yaw
+  继续增大（50Hz 0.1m 实测 yaw -82°→+111°）。`BOARD_IMU_YAW_SIGN/OMEGA_SIGN` 改为 **-1**
+  后闭环正常。
+- 50Hz 调参：`K` 用 dt=0.02 DARE 解，`kp=1.0`、限速 0.25m/s；默认 10ms K + kp2.5/0.4m/s
+  在实测延迟下超调（0.1m 走到 143mm）。
+
+| 命令 | 结果 | 位置误差 | yaw | TEC |
+| --- | --- | --- | --- | --- |
+| `control move 100 0 8000` | TARGET，3.20s | (-1,-5)mm ≈ 5mm | -105.9°→-105.3° | 29 |
+| `control move 0 100 8000` | TARGET，3.50s | (5,-1)mm ≈ 5mm | -104.8°→-104.4° | 0 |
+| `control move 300 0 12000` | TARGET，8.97s | (1,5)mm ≈ 5mm | -103.8°→-103.3° | 0 |
+| `control move 0 300 12000` | TARGET，9.14s | (-2,2)mm ≈ 3mm | -102°→-101.5° | 25 |
+
+- `bench move fwd 60 800` PASS：四轮各约 27k counts、yaw -0.38°；
+- 每段到位后自动停车并 disable；四轮最终 en=0/speed=0；
+- EKF 全程 `wheel_ok=1`，允许 500ms 丢失；TEC 0~29；堆空闲 4512B。
+
+### 5.4 过程记录
+
+- 50Hz 首测（10ms K/kp2.5/0.4m/s）超调，4s 误差 42mm；100Hz 因 CAN 负载更差，回退 50Hz。
+- 试过 CAN TX 队列状态机（32 帧 + canrx 1ms 排空 + prio 6）：bench PASS，但 EKF 漏拍严重
+  （TEC 63、missed 858），已回退直发；保留发送失败重试、EKF 15ms/100ms、wheel_ok 500ms 容忍。
+- 待继续：100Hz 需“控制帧走队列 + EKF 直发”或邮箱空中断；地毯/高速、tau 辨识、ID2 ACK。
 
 ## 6. 限制与待确认
 

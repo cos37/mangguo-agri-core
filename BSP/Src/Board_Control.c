@@ -189,6 +189,26 @@ void Board_Control_Init(void)
     s_params.gear_ratio = BOARD_GEAR_RATIO;
     s_params.counts_per_motor_rev = BOARD_ENCODER_COUNTS_PER_REV;
     mecanum_lqr_init(&s_lqr);
+    // 实车 50Hz 首测：默认 10ms K + kp=2.5/0.4m/s 在 1 拍延迟下超调（0.1m 走到 143mm）。
+    // 按 dt=0.02s 重算的 K（DARE，tau=0.10s），并降低外环 kp/限速以适配实测延迟：
+    // kp=1.0 1/s、max_vx/vy=0.25m/s；先求稳定到位，再逐步提速。
+    s_lqr.dt = 0.02f;
+    s_lqr.k[0][0] = 2.4495375f;
+    s_lqr.k[0][1] = 0.0f;
+    s_lqr.k[0][2] = 0.0f;
+    s_lqr.k[0][3] = 0.0f;
+    s_lqr.k[1][0] = 0.0f;
+    s_lqr.k[1][1] = 2.4495375f;
+    s_lqr.k[1][2] = 0.0f;
+    s_lqr.k[1][3] = 0.0f;
+    s_lqr.k[2][0] = 0.0f;
+    s_lqr.k[2][1] = 0.0f;
+    s_lqr.k[2][2] = 10.8339815f;
+    s_lqr.k[2][3] = 1.9706708f;
+    s_lqr.kp_x = 1.0f;
+    s_lqr.kp_y = 1.0f;
+    s_lqr.max_vx = 0.25f;
+    s_lqr.max_vy = 0.25f;
 
     memset(&s_cmd, 0, sizeof(s_cmd));
     memset(&s_status, 0, sizeof(s_status));

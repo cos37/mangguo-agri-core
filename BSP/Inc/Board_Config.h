@@ -80,8 +80,12 @@
 #define BOARD_WHEEL_SIGN_FR     -1.0f
 #define BOARD_WHEEL_SIGN_RR     -1.0f
 #define BOARD_WHEEL_SIGN_RL     1.0f
-#define BOARD_IMU_YAW_SIGN      1.0f
-#define BOARD_IMU_OMEGA_SIGN    1.0f
+// 2026-12-27 晚实车标定：raw 四轮 +40 时 HWT101 yaw 增大（+16°），但该轮向组合
+// 物理上是左前/右后反向（车体顺时针），而 LQR 要的是 CCW 为正。若不取反，
+// 正 yaw 误差 → 负 omega 指令 → raw 四轮 + → yaw 继续增大，航向正反馈发散
+// （50Hz 0.1m 实测 yaw -82° 跑到 +111°）。因此 IMU yaw/omega 符号取 -1。
+#define BOARD_IMU_YAW_SIGN      -1.0f
+#define BOARD_IMU_OMEGA_SIGN    -1.0f
 // 0 = 上电不自动查询电机，接好电机后 Shell `ekf start`；1 = 上电自动运行。
 // 实测无电机时自动运行会因 CAN 无应答/错误被动让 ekf 任务占约 60% CPU，先默认 0。
 #define BOARD_EKF_AUTO_START    0U
