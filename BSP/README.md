@@ -18,6 +18,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
 | 定位 | `Model/KF`：X 型麦轮里程计 + HWT101 6 状态 EKF（纯 C）；`Board_Localization` 100 Hz 任务（prio 4/1024 字）、`Board_Motor` 4 电机共享实例；光流未接入；见 [Docs/Localization.md](../Docs/Localization.md) |
+| 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 100 Hz 任务（prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；启动前四轮 enable/零速同步 ACK 预检；见 [Docs/Lqr.md](../Docs/Lqr.md) |
 
 ### 引脚映射
 
@@ -70,7 +71,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1、`Board_Motor_Init()` 注册 4 个电机；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：启动 CAN1、`Board_Motor_Init()` 注册 4 个电机；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈）、`Board_Control_Init()` 创建 `ctrl` 任务（prio 5、768 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
@@ -177,6 +178,10 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `ekf status` | 打印 EKF 位姿/速度、纯里程计、陀螺仪 yaw/omega、四轮速度/电流/位置、更新/丢拍计数 |
 | `ekf reset` | 下一周期把 yaw 对齐当前 HWT101 yaw 并清零位置 |
 | `ekf start` / `ekf stop` | 恢复/暂停 EKF 的 4 电机 CAN 查询；台架 `motor`/`bench motor` 前先 `ekf stop` |
+| `control status` | LQR 目标/位姿/误差/速度指令/终止原因 |
+| `control move <dx_mm> <dy_mm> [ms]` | 相对车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
+| `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
+| `control hold [ms]` / `control stop` | 当前位姿保持（0=一直保持）/ 立即停四轮并 disable |
 
 示例：
 
@@ -256,7 +261,7 @@ make -j8
 - `build/Mangguo.bin`
 
 当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 112500、data 41092、bss 47256，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 119376、data 41096、bss 47512，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

@@ -25,6 +25,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 姿态 | HWT101 单轴陀螺仪：USART2（PA2/PA3）115200 8N1，`Board_Imu` 任务解析并发布快照 |
 | 光流 | LC307（优象/WHEELTEC）解析/配置库 + `Board_Flow`；USART3（CN10）19200 8N1，50 Hz 14 字节帧，自动监听/配置/重试；见 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md) |
 | 定位 | 100 Hz `ekf` 任务：X 型麦轮四轮里程计（Emm42 位置/速度，5.18:1，轮径 7.7 cm）+ HWT101 yaw/omega 6 状态 EKF；纯算法在 `Model/KF`；光流尚未接入；见 [Docs/Localization.md](Docs/Localization.md) |
+| 运动控制 | 100 Hz `ctrl` 任务：直行/横行 + yaw 保持，`Model/Lqr` 内环 LQR + 外环位置；`control move/vel/hold/stop`；四轮用 `Board_Motor_SetWheelRpmSync` 同步下发；见 [Docs/Lqr.md](Docs/Lqr.md) |
 | 工程 | STM32CubeMX 6.5.0 + FW_F4 V1.27.1，GCC Makefile |
 
 ## 硬件连接
@@ -92,6 +93,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | `flow` | 2 | 1024 | LC307 USART3 监听/配置/解析/快照（`Board_Flow`） |
 | `imu` | 2 | 512 | HWT101 USART2 解析/快照（`Board_Imu`） |
 | `ekf` | 4 | 1024 | 100 Hz 四轮里程计 + HWT101 EKF，轮询 4 电机并发布定位快照（`Board_Localization`） |
+| `ctrl` | 5 | 1024 | 100 Hz 直行/横行 LQR：EKF 快照 → `Model/Lqr` → 麦轮逆运动学 → 四轮同步（`Board_Control`） |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
 | `log` | 1 | 2048 | 低优先级日志任务：环形缓冲 → 4 KB 批量 FatFs 写入 / 分段 / sync |
 
@@ -268,6 +270,10 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `motor speed <id> <rpm> [acc] [sync]` / `bench trigger [id]` | 单电机同步测试：预置 `sync=1` 速度后广播（0）或指定地址（1..255）`FF 66` 触发 |
 | `ekf status` | EKF/纯里程计/陀螺仪/四轮速度、电流、位置与更新计数 |
 | `ekf reset` / `ekf start` / `ekf stop` | 对齐 yaw/清位置；暂停/恢复 EKF 的 CAN 查询（台架电机测试前先 stop） |
+| `control status` | LQR 目标/位姿/误差/速度指令/终止原因 |
+| `control move <dx_mm> <dy_mm> [ms]` | 相对当前车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
+| `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
+| `control hold [ms]` / `control stop` | 当前位姿保持（0=一直保持）/ 立即停四轮并 disable |
 | `flow status` / `flow test [ms]` / `flow init` | LC307 快照、实时帧、后台重新初始化 |
 | `flow decode <28 hex>` | 不接模块时离线解析一帧 LC307 |
 | `logo [left\|right\|both]` | 重画大肥鱼 logo，可指定左侧/右侧/两侧 |
@@ -290,7 +296,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] HWT101 解析库（yaw / 角速度、校验、帧计数）+ `Board_Imu` USART2 实时接入（`imu status/live`）；实机待接线验证
 - [x] LC307 光流解析/配置库 + `Board_Flow`：离线帧解析/错误帧拒绝/`flow` 命令/构建通过；实机待接线验证
 - [x] 自动台架测试命令：`bench sensors [ms]`、`bench motor <id> [rpm] [ms]`（已编译，待上板执行）
-- [x] **100 Hz 定位 EKF**（2026-12-27）：`Model/KF` 6 状态 EKF + X 型麦轮里程计；`Board_Motor`、`Board_Localization`、`ekf` 命令；主机 35 s 仿真通过（纯里程计 pos RMS 0.354 m → EKF 0.011 m，yaw 11.8° → 0.14°）；**实车待标定**
+- [x] **100 Hz 定位 EKF**（2026-12-27）：`Model/KF` 6 状态 EKF + X 型麦轮里程计；`Board_Motor`、`Board_Localization`、`ekf` 命令；主机 35 s 仿真通过（纯里程计 pos RMS 0.354 m → EKF 0.011 m，yaw 11.8° → 0.14°）；实车短距离四向已跑通，长距离/原地转/地毯待测
+- [x] **直行/横行 LQR**（2026-12-27）：`Model/Lqr` 内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；9 场景 × 5 种子主机仿真通过（直行/横移/保持/初始 yaw 0.5rad/扰动，位置约 1mm、yaw <0.1°）；`Board_Control` 100Hz 任务 + `control` 命令；固件编译通过；**实车闭环待 CAN 终端修复**；见 [Docs/Lqr.md](Docs/Lqr.md)
 - [x] Shell 测试命令（`motor` / `can` / `imu` / `flow` / `logo` / `lcdtest` / `log`）
 - [x] **SD 卡 + FatFs 日志**（2026-12-25，1 GB 卡）：`sdmount`/`sdtest` 通过；`Board_Log` 环形缓冲 + 批量写 + 手动 `log write`/`log dump` 上板验证；**4-bit/24MHz 纯 DMA（PFCTRL + 4-beat）**；详见 [Docs/Logging.md](Docs/Logging.md)
 - [x] **日志 CPU 占用实测**（2026-12-26）：100 Hz 64 B/条总 CPU busy **0.5%**（log 0.2%），500 Hz **2.0%**；空载 0.1%；`cpu`/`lograte` 可复测
@@ -298,7 +305,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 - [x] 干净构建，无 warning
 - [~] LCD 实机：屏幕一半损坏（右半屏硬件拉扯、左半屏正常）；已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80，其余黑；Y 偏移 23
 - [~] SD 插拔/热挂载与长时间读写：1 GB 卡挂载、DMA 读写、日志已验证；热插拔/长时间老化待做
-- [ ] CAN 电机实机联调（地址、终端电阻、1 Mbps 波形）
+- [~] CAN 电机实机联调：单电机/单轮方向/位置查询已通；**四轮同步长帧（enable/speed）在 TEC 126~182 时丢失，正在检查 120Ω 终端/线束**；`bench move` 与 `control` 启动预检会四轮 ACK 齐全才触发
 - [ ] HWT101 实机验证（USART2/U14，115200）；`imu status/live` 的 yaw/omega 与帧率
 - [ ] LC307 实机接线验证（CN10/USART3，19200）；`flow status` 的 ready/帧率/quality 与 X/Y 标定
 - [ ] 电机实机 `bench motor`（CAN1/Emm42，确认 ID/终端电阻/供电）；`bench sensors` 同时验证两个传感器

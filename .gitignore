@@ -8,6 +8,8 @@ build/
 *.map
 *.lst
 *.su
+*.exe
+Model/Lqr/test/test_lqr
 
 # CubeMX / IDE local state (contains absolute paths)
 .mxproject

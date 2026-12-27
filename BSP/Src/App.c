@@ -5,6 +5,7 @@
 #include "Board_Flow.h"
 #include "Board_Imu.h"
 #include "Board_Can.h"
+#include "Board_Control.h"
 #include "Board_Motor.h"
 #include "Board_Localization.h"
 #include "Board_Shell.h"
@@ -66,6 +67,9 @@ void App_Init(void)
 
     // 100Hz 定位：四轮里程计 + HWT101 EKF（光流尚未接入）。
     Board_Localization_Init();
+
+    // 100Hz LQR 控制任务（直行/横行 + yaw 保持）；默认 IDLE，需 `control` 命令启动。
+    Board_Control_Init();
 }
 
 static void App_CanRxNotify(void *context)

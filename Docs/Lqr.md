@@ -1,0 +1,154 @@
+# 直行/横行 LQR 控制（`Model/Lqr` + `Board_Control`）
+
+> 状态：**算法与主机仿真已通过（`TEST PASS`）；固件控制层已编译通过；尚未烧录/实车闭环（用户断电检查 CAN 终端）。**
+>
+> 用户确认的比赛运动模式（2026-12-27）：场地内**基本没有拐弯**；跨垄用**横移**；
+> 主要就是**直行或横行 + 保持 yaw**。因此不实现复杂曲线/原地转路径，保留转向能力但不作主场景。
+
+## 1. 控制结构
+
+```text
+EKF 100Hz 位姿/速度 [x,y,yaw,vx,vy,omega]
+        ↓
+外环位置（直行/横行/停车保持）：目标 x_ref,y_ref；误差旋到车体系
+        ↓ vx_ref, vy_ref
+内环 4 状态 LQR：状态 [vx,vy,yaw,omega]，输入 [vx_cmd,vy_cmd,omega_cmd]
+        ↓
+X 型麦轮逆运动学（FL,FR,RL,RR）
+        ↓
+Board_Motor_SetWheelRpmSync：四轮 sync=1 预置 + FF 66 同步触发
+```
+
+- 控制周期 **100Hz（10ms）**；`ctrl` 任务优先级 **5**（高于 EKF 4 / Shell 3），栈 1024 字。
+- 车体系：x 前、y 左、yaw 逆时针；与 `Model/KF` 一致。
+- `yaw_ref` 在每条命令内保持**当前 yaw**；`omega_ref=0`，不主动转弯。
+- **位置模式**：`control move <dx_mm> <dy_mm> [ms]` 相对当前车体移动（dx 前、dy 左），
+  到达 8mm / 0.03m/s / yaw±2° 并稳定 300ms 后自动停车；
+- **速度模式**：`control vel <vx_mm_s> <vy_mm_s> [ms]`，超时自动停车；用于长直行/长横移；
+- **位置保持**：`control hold [ms]` 以当前位姿为目标保持，`ms=0` 表示直到 `control stop`；
+- **停车**：`control stop` 立即停四轮并 disable。
+
+## 2. 内环 LQR 模型
+
+状态 `x = [vx, vy, yaw, omega]^T`，输入 `u = [vx_cmd, vy_cmd, omega_cmd]^T`：
+
+```text
+vx[k+1]    = a_v*vx[k]    + (1-a_v)*vx_cmd[k]      a_v = exp(-dt/tau_v)
+vy[k+1]    = a_v*vy[k]    + (1-a_v)*vy_cmd[k]
+yaw[k+1]   = yaw[k]       + dt*omega[k]
+omega[k+1] = a_w*omega[k] + (1-a_w)*omega_cmd[k]   a_w = exp(-dt/tau_w)
+```
+
+- 直行/横行平衡点：`x_ref=[vx_ref,vy_ref,yaw_ref,0]`，`u_ref=[vx_ref,vy_ref,0]`；
+- 控制律：`u = u_ref - K*(x - x_ref)`；yaw 误差 ±π 包裹；`u` 按 `max_vx/max_vy/max_omega` 限幅；
+- `K` 由离散代数 Riccati 方程（DARE）求得，默认参数与 Q/R 见 `Model/Lqr/README.md`；
+- 执行器一阶时间常数 `tau_v/tau_w` 是**待实车辨识**的量；仿真先用保守值，实车测阶跃后修正。
+
+## 3. 外环位置
+
+位置误差旋到当前车体系：
+
+```text
+e_b = R(-yaw) * (p_ref - p)
+vx_ref = clamp(vx_ff + kp_x * e_b.x, ±max_vx)
+vy_ref = clamp(vy_ff + kp_y * e_b.y, ±max_vy)
+```
+
+- `vx_ff/vy_ff` 为速度前馈；直行/横行/停车保持时通常为 0，位置模式由外环产生速度；
+- 不直接对世界系 `x/y` 做高频 LQR；位置外环只做慢速修正，内环 LQR 负责速度/航向；
+- 若地毯/打滑导致稳态误差，后续在 `Board_Control` 加小积分/抗饱和或在 EKF 做打滑门控。
+
+## 4. 固件接口
+
+- 模型：[Model/Lqr](../Model/Lqr/README.md)（纯 C99，无 HAL/RTOS）
+- 控制任务：[BSP/Src/Board_Control.c](../BSP/Src/Board_Control.c)
+- Shell：[BSP/Src/Board_ShellControl.c](../BSP/Src/Board_ShellControl.c)
+
+```text
+control status
+control stop
+control hold [ms]
+control move <dx_mm> <dy_mm> [ms]
+control vel <vx_mm_s> <vy_mm_s> [ms]
+```
+
+启动前需要：
+
+```text
+ekf start          # EKF 必须 enabled/valid/wheel_ok
+control move 500 0 # 直行 0.5m；control move 0 300 为左移 0.3m
+control status
+control stop
+```
+
+### 4.1 启动预检（防部分轮驱动）
+
+`Board_Control_Start*` 在真正启动前做一次：
+
+1. 检查 EKF `enabled/valid/wheel_ok`；
+2. `Board_Motor_EnableAll(1, 1)` 等四轮 enable ACK；
+3. 用四轮零速 `sync=1` + `FF 66` 等四轮 `F6/02` ACK。
+
+预检失败直接拒绝启动（不进入 100Hz 控制循环），避免 CAN 长帧丢包时只驱动部分轮。
+启动后控制循环用 `wait_ack=0` 保持 100Hz；因此 **CAN 终端/线束必须先修好**，
+否则预检会拦住，或运行中仍可能丢帧。
+
+### 4.2 安全
+
+- 命令范围：`dx/dy ±3m`、`vx/vy ±0.4m/s`、`omega` 由 LQR 限幅；`timeout` 100..60000ms；
+- `control move` 到位/超时自动停；`control vel` 超时自动停；`control hold` 需手动 stop；
+- EKF 丢失/无效、LQR 参数错误、CAN 发送失败 → 立即停四轮并 disable，记录原因；
+- 启动预检与 `bench move` 共用“四轮 ACK 齐全才触发”的安全原则。
+
+## 5. 验证
+
+### 5.1 主机仿真（`Model/Lqr`，2026-12-27 通过）
+
+`Model/Lqr/test/test_mecanum_lqr.c`：100Hz 一阶执行器（tau=0.10s）+ 2 拍延迟 + 中点运动学、
+位置 3mm / yaw 0.086° / 速度 10mm/s 高斯噪声；9 场景 × 5 种子取最坏值。
+结果 **API 32/32、场景 9/9、速度模式 PASS、K=0 对比 PASS，`TEST PASS`**：
+
+| 场景 | 最终位置误差 | 最终 yaw | 超调 | 跨轨峰值 | 稳定时间 |
+| --- | --- | --- | --- | --- | --- |
+| 直行 0.6m | 0.89 mm | 0.04° | 0.1% | 2.0 mm | 2.27 s |
+| 直行 1.0m | 1.03 mm | 0.07° | 0.1% | 2.0 mm | 3.29 s |
+| 左移 0.35m | 0.69 mm | 0.02° | 0.5% | 1.5 mm | 1.63 s |
+| 右移 0.35m | 0.69 mm | 0.02° | 0.3% | 1.5 mm | 1.68 s |
+| 初始 yaw 28.65° + 直行 0.6m | 1.41 mm | 0.03° | 0.2% | 49.1 mm | 2.22 s |
+| 保持中 yaw 扰动 | 1.03 mm | 0.07° | 0.3% | 10.5 mm | 3.82 s（恢复 0.32 s） |
+
+- 保持 2s 位置 RMS 约 0.8~1.0mm、峰值 <2.3mm；保持窗口饱和 0 拍；
+- 速度模式 `(0.30,-0.15)m/s`：vx RMS 6.0mm/s、vy RMS 6.2mm/s；停止后速度 RMS 8.8mm/s；
+- 无内环（K=0）时初始 yaw 28.65° / 扰动后 25.78° 收不回来，证明 LQR 内环对航向保持必要；
+- 初始 yaw 误差大时直行会先偏一侧（跨轨峰值 49mm），窄通道可先把 yaw 收到 <2° 再平移。
+
+默认参数：`dt=0.01s`、`tau_v=tau_w=0.10s`、`kp=2.5`、限幅 0.4/0.4/1.5；
+`Q=diag(25,25,200,10)`、`R=I`、`K=[[3.1648,0,0,0],[0,3.1648,0,0],[0,0,12.3533,2.3140]]`。
+详见 [Model/Lqr/README.md](../Model/Lqr/README.md)（含完整输出、DARE/API、限制）。
+
+### 5.2 固件构建
+
+2026-12-27 本地构建通过、无 warning：
+
+```text
+text 119376 / data 41096 / bss 47512
+```
+
+新增 `ctrl` 任务（prio 5、768 字栈）与 `control` 命令；**尚未烧录**（用户正在断电检查
+CAN 终端）。上板后先看 `heap` 空闲是否足够（此前 7784B，新增任务栈/TCB/mutex 约 3.2KB）。
+
+### 5.3 实车（待 CAN 终端修复）
+
+1. `can` 确认 TEC 正常；
+2. `ekf start`，`ekf status` 看 `wheel_ok=1`；
+3. 先 `control move 100 0 3000` 小步直行，确认四轮同步、方向、yaw；
+4. 再 `control move 0 100 3000` 横移；逐步加大到 0.5m/1m；
+5. 地毯、不同速度、电池电压下复测；记录位置误差、yaw 漂移、电流/打滑。
+
+## 6. 限制与待确认
+
+- 当前假设 `yaw_ref` 恒定、无转弯；如后续需要转弯，外环需路径/航向参考，`omega_ref` 不再为 0；
+- 一阶执行器时间常数、轮径/轮心距、CAN 延迟待实车辨识；
+- 高速/地毯需增益调度、打滑门控、光流融合；LQR 本身不能识别打滑；
+- 100Hz 控制帧 + EKF 位置查询的 CAN 负载需在终端修好后复测；
+- `control` 是台架/调试命令，正式比赛状态机应由上层任务调用 `Board_Control_*`。

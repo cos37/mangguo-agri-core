@@ -265,6 +265,19 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     （EKF missed=0）；需先查 CAN 120Ω 终端/线束/电机电源。
   - 远程 CMSIS-DAP 烧录 2MHz 曾卡住，`flash.sh --speed 500` 可恢复（本次用 500k 烧录）。
   - 构建 `text 112500 / data 41092 / bss 47256`。
+- [x] 2026-12-27 **直行/横行 LQR + 控制任务（用户确认场景：基本不拐弯、跨垄横移、保持 yaw）**：
+  - `Model/Lqr`（子智能体 `lqr-model-dev`）：内环状态 `[vx,vy,yaw,omega]`、输入
+    `[vx_cmd,vy_cmd,omega_cmd]`；一阶执行器 tau=0.10s、DARE `Q=diag(25,25,200,10)`、R=I；
+    默认 `K_v=3.1648428`、`K_yaw=12.353309`、`K_omega=2.3140104`；外环位置 P kp=2.5；
+    限幅 0.4/0.4/1.5。主机 100Hz 仿真：API 32/32、9 场景×5 种子、速度模式、K=0 对比
+    全部 PASS（直行 0.6m 位置 0.89mm/yaw 0.04°；横移 0.35m 0.69mm；初始 yaw 28.65°
+    可恢复；yaw 扰动恢复 0.32s）。详见 `Model/Lqr/README.md`。
+  - `Board_Control` 100Hz 任务（prio 5、768 字）+ `control status/stop/hold/move/vel`；
+    启动预检四轮 enable + 零速 sync ACK，控制循环 100Hz 不再等 ACK；合成轮速超 600rpm
+    时按比例缩放；`move` 到位/超时自动停，`vel` 超时停；EKF 无效/总线失败/LQR 失败 abort。
+  - 构建通过（无 warning）：`text 119376 / data 41096 / bss 47512`。**尚未烧录/实车闭环**：
+    用户正在断电检查 CAN 终端；`bench move` 四轮同步仍受 CAN 长帧丢包阻塞，控制启动预检
+    也会因此拒绝启动；待终端修复后先 `bench move` 再 `control move 100 0`。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -284,7 +297,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 112500、data 41092、bss 47256**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 119376、data 41096、bss 47512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -319,7 +332,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 2, 512 字)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
@@ -347,7 +360,9 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Docs/Localization.md](Docs/Localization.md) | EKF 数据流、参数、`ekf` 命令、实车标定顺序（轮向/X 手性/陀螺方向/轮径/轮心距） |
 | [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
-| [Model/Lqr](Model/Lqr/) | 空目录，为后续 LQR 预留，待确认 |
+| [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
+| [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | 100 Hz `ctrl` 任务（prio 5、768 字）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检 |
+| [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |
 | [Test/led_blink](Test/led_blink/README.md) | **2026-12-25 核心板 bring-up 测试**：独立裸机 PC13=LED2 1Hz 闪烁（不依赖 HAL/FreeRTOS/LVGL），含 Makefile 与烧录说明 |
@@ -438,8 +453,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 - EKF 已实现（2026-12-27）：`[x, y, yaw, vx, vy, omega]`；轮速 `[vx,vy,omega]` +
   HWT101 `omega/yaw` 测量；光流尚未接入。后续加光流 `[vx,vy]` 测量、打滑门控/自适应 R、
   轮速比例因子/陀螺零偏，以及地毯测试。
-- LQR：建离散误差模型，控制 `vx, vy, w, yaw`；高速需要侧偏/打滑建模、前馈、
-  输出限幅/抗积分饱和；与 EKF 状态估计闭环解耦。
+- **比赛运动模式（2026-12-27 用户确认）**：场地内**基本没有拐弯**；跨垄用**横移**；
+  主要就是**直行或横行 + 保持 yaw**。因此 LQR 可聚焦直行/横向位置与 yaw 保持，
+  不需要复杂曲线/原地转路径；转向能力保留但不作为主场景。
+- **LQR 方案（用户已同意）**：内环状态 `[e_vx, e_vy, e_yaw, e_ω]`，输入
+  `[vx_cmd, vy_cmd, ω_cmd]` → 麦轮逆运动学 → `Board_Motor_SetWheelRpmSync` 同步下发；
+  外环只做车体系 x/y 位置误差（P 或 LQR）生成 `vx_ref/vy_ref`，`yaw_ref` 恒定（≈0 误差）；
+  直行/横行/停车保持三类动作即可。`Model/Lqr` 先做纯 C 算法 + 主机仿真；硬件接回、
+  CAN 终端修好后再上车闭环；高速/地毯用增益调度/限幅/电流门控。
 - 注意 `Model/` 下已有 `KF`、`Lqr` 空目录，可能用户希望把模型代码放那里。
 
 #### 6.1 光流计（LC307，2026-12-26 实料落地）
@@ -719,3 +740,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   ACK 后 `FF 66` 触发）、`bench move`/`bench trigger`/`motor speed ... sync`；单电机 sync
   已验证（F6/02、地址/广播触发）；四轮 `bench move` 因 CAN 长帧丢包 ACK 不齐，安全门禁
   阻止触发，待查 120Ω 终端/线束；`flash.sh --speed 500` 可恢复 2MHz 卡住的烧录。
+- **2026-12-27（直行/横行 LQR + `control`）**：`Model/Lqr` 纯 C 内环 LQR + 外环 P，
+  DARE 默认 K，主机 9 场景×5 种子 `TEST PASS`；`Board_Control` 100Hz 任务 + `control`
+  `status/stop/hold/move/vel`，启动四轮 ACK 预检；构建 `text 119376 / data 41096 / bss 47512`。
+  实车闭环待 CAN 终端修复后验证；`control` 与 `bench move` 同样受四轮长帧 ACK 约束。

@@ -69,6 +69,7 @@ C_SOURCES += \
   $(wildcard Drivers/HWT101/src/*.c) \
   $(wildcard Drivers/LC307/src/*.c) \
   $(wildcard Model/KF/src/*.c) \
+  $(wildcard Model/Lqr/src/*.c) \
   $(FREERTOS_SOURCES) \
   $(LVGL_SOURCES) \
   $(FATFS_DIR)/ff.c \
@@ -84,6 +85,7 @@ C_INCLUDES += \
   -IDrivers/HWT101/inc \
   -IDrivers/LC307/inc \
   -IModel/KF/inc \
+  -IModel/Lqr/inc \
   -IOpenLib/FreeRTOS/include \
   -I$(LVGL_DIR) \
   -I$(FATFS_DIR) \
