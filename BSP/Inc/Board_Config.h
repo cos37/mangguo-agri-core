@@ -73,9 +73,12 @@
 #define BOARD_GEAR_RATIO        5.18f      // 电机:轮 = 5.18:1
 #define BOARD_ENCODER_COUNTS_PER_REV 65536.0f // Emm42 实时位置：65536/电机圈
 // 方向标定：若单轮正转方向相反，把对应 sign 改 -1；HWT101 装反同理。
+// 2026-12-27 实车测试：右侧两轮（FR=ID2、RR=ID3）电机正转方向与左侧相反，
+// 实测所有轮 +80rpm 时车体原地逆时针转；将右侧命令取反后前进 yaw 基本不变。
+// 因此 FR/RR 的轮端符号取 -1（EKF/里程计按此把电机轴量换成轮子向前）。
 #define BOARD_WHEEL_SIGN_FL     1.0f
-#define BOARD_WHEEL_SIGN_FR     1.0f
-#define BOARD_WHEEL_SIGN_RR     1.0f
+#define BOARD_WHEEL_SIGN_FR     -1.0f
+#define BOARD_WHEEL_SIGN_RR     -1.0f
 #define BOARD_WHEEL_SIGN_RL     1.0f
 #define BOARD_IMU_YAW_SIGN      1.0f
 #define BOARD_IMU_OMEGA_SIGN    1.0f

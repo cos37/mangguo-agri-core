@@ -15,7 +15,7 @@
 #include <string.h>
 
 #define LOC_PERIOD_MS          10U
-#define LOC_QUERY_WAIT_MS      3U
+#define LOC_QUERY_WAIT_MS      5U
 #define LOC_WHEEL_RETRY_MS     1000U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U

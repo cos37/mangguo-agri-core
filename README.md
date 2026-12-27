@@ -126,7 +126,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
   `imu status` 看实时 yaw/omega/帧计数/年龄，`imu live [ms]` 按帧打印；
   `imu test/decode` 保留解析器离线自测。`bench sensors` 同时统计 LC307 + HWT101 帧率。
 - **100 Hz 定位（当前无光流）**：`Board_Localization` 周期发 4 电机 ×（位置+速度+电流），
-  等 fresh（约 3 ms 超时，失败 1 s 重试），用位置差算纯里程计、速度算车体 `[vx,vy,omega]`
+  等 fresh（约 5 ms 超时，失败 1 s 重试），用位置差算纯里程计、速度算车体 `[vx,vy,omega]`
   进 EKF，并用 HWT101 `yaw/omega` 校正；`Board_Motor` 统一 4 个电机对象，`ekf` 与台架
   `motor` 命令共用。**默认不自动查询**（`BOARD_EKF_AUTO_START=0`），接好电机后
   `ekf start`；无电机时自动运行实测会因 CAN 无应答让 `ekf` 任务占约 60% CPU，所以默认关闭。

@@ -10,7 +10,8 @@
 - 麦轮按 **X 型**：对角 FL/RR 同一种手性，FR/RL 为另一种手性；同侧前后手性不同；
   电机正转 = 该轮向前滚动。
 - 实车 ID 映射见 `Board_Config.h`：`FL=1, FR=2, RR=3, RL=4`。
-- 若实车某个轮方向相反或 HWT101 方向相反，**在应用层用 `BOARD_WHEEL_SIGN_*` /
+- 2026-12-27 实车测得右侧 FR/RR 电机正转与左侧相反，`BOARD_WHEEL_SIGN_FR/RR` 已设 -1；
+  若实车某个轮方向相反或 HWT101 方向相反，**在应用层用 `BOARD_WHEEL_SIGN_*` /
   `BOARD_IMU_*_SIGN` 标定**，不要改库里的标准 X 公式。
 
 ## 2. 运动学

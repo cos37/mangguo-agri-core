@@ -29,7 +29,7 @@ extern "C" {
 #endif
 
 #define EMM42_MAX_MOTORS        16U
-#define EMM42_RX_QUEUE_SIZE     16U
+#define EMM42_RX_QUEUE_SIZE     32U
 #define EMM42_TX_TIMEOUT_MS     5U
 #define EMM42_CHECKSUM_BYTE     0x6BU
 

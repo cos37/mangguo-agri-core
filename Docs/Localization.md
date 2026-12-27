@@ -25,7 +25,7 @@
 `BSP/Src/Board_Localization.c` 创建 `ekf` 任务（prio 4、1024 字栈、100 Hz）：
 
 1. 周期开始发 4 电机 × 3 条查询：`0x36` 位置、`0x35` 速度、`0x27` 电流；
-2. 等位置+速度 fresh（最多约 3 ms；不阻塞 50 ms；失败后 1 s 重试，避免无电机时每周期
+2. 等位置+速度 fresh（最多约 5 ms；不阻塞 50 ms；失败后 1 s 重试，避免无电机时每周期
    卡在 CAN 发送超时里）；无电机时仍按 100 Hz 跑陀螺仪预测；
 3. 位置差 → 轮端位移 → **纯里程计** `mecanum_odom_step()`（用于对比/诊断）；
 4. 速度 → 轮端线速度 → 车体 `[vx,vy,omega]` → EKF 轮速更新；
@@ -72,6 +72,9 @@ EKF        pos RMS 0.0132 m   yaw RMS 0.14 deg   v RMS 0.011 m/s
 
 1. **单轮方向**：架空，`ekf stop`；`bench motor 1 60 1000`、2/3/4 分别点动，确认每个轮子
    “正转 = 向前”。不对就把 `BOARD_WHEEL_SIGN_*` 对应值改 `-1.0f`。
+   **2026-12-27 实车已测**：FL=ID1、RL=ID4 正转向前；FR=ID2、RR=ID3 正转与左侧相反，
+   当前配置 `BOARD_WHEEL_SIGN_FL/RL=+1`、`BOARD_WHEEL_SIGN_FR/RR=-1`。注意 Shell
+   `motor speed` 是原始电机方向：前进时 FR2/RR3 要发负 rpm；后续运动控制需统一乘符号。
 2. **X 型手性**：确认左前/右后同型号、右前/左后同型号（见 `AGENTS.md`）。若实际是 O 型，
    应按 O 型改 `mecanum_forward/inverse` 的符号，不能只改电机方向。
 3. **陀螺仪方向**：手动把车逆时针转 90°；`ekf status` 的 `gyro yaw` 应增加约 +90°；
