@@ -89,7 +89,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 任务 | 优先级 | 栈（字） | 职责 |
 | --- | --- | --- | --- |
 | `logo` | 2 | 1024 | 上电画一次大肥鱼 logo 后退出（LVGL 不再创建） |
-| `canrx` | 6 | 512 | 解析 Emm42 CAN 回传（高优先级，防 RX FIFO0 overrun） |
+| `canrx` | 2 | 512 | 解析 Emm42 CAN 回传（当前 50Hz 长测配置；全应答下高优先级会挤 EKF） |
 | `flow` | 2 | 1024 | LC307 USART3 监听/配置/解析/快照（`Board_Flow`） |
 | `imu` | 2 | 512 | HWT101 USART2 解析/快照（`Board_Imu`） |
 | `ekf` | 4 | 1024 | 100 Hz 四轮里程计 + HWT101 EKF，轮询 4 电机并发布定位快照（`Board_Localization`） |
