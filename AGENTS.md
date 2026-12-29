@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-29（Asia/Shanghai）
+- 最后更新：2026-12-30（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -64,7 +64,17 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 - 防抢跑：起跑命令前越线警告，抢跑两次判负。
 - 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
 
-## 4. 当前进度（2026-12-27）
+## 4. 当前进度（2026-12-29）
+
+> **99d516b 之后的诊断版，已编译和离线验证，未上车**。见 [定位文档第 4 节](Docs/Localization.md)。
+> - 方波第 4 段报 EKF 有两类可复现的路径。起步或停车后的预检只缺一拍就会返回 -2，尚未启动该段。
+>   进入运行循环后，快照读取失败、未使能、无效会直接停车，连续缺轮达到 500 ms 也会停车。
+>   旧数据缺少阶段和连续缺轮时长，暂时无法判定当时是哪一种。
+> - 新增 `control trace` 和测试失败阶段。每轮 fresh 和位置从同一份查询前快照读取。
+>   保留 50 Hz、PD+FF、临时 0.3 m/s、500 ms、ID1/2 可选 ACK，未改 CAN 驱动或自动重试。
+> - 诊断版 + 120s 段超时: text 126684 / data 41100 / bss 51960。**已合入并推送**（commit 见 `git log`）；本机无 Horco DAP、COM8 为空，**未烧录/未实车**。
+>   接车清场后先测 1×300 mm，停车后在复位或下一条运动命令前保存 `control test status`、
+>   `control trace`、`control status`、`ekf status`、`can`，再决定下一步。
 
 > **2026-12-29 最新交接状态（先读这个）**：完整版见 [Docs/Handoff_2026-12-29.md](Docs/Handoff_2026-12-29.md)。
 > - 用户当前要求：**先不用 LQR，改用 PD+前馈（yaw PD+前馈）先测 EKF 精度**；最终底盘速度
@@ -80,7 +90,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ④ 100Hz 仅 hold 不 abort（TEC 141），运动未过；双 CAN 未改线。
 > - 当前板子：`control stop`、`ekf stop`、四轮 disable、`TEC=0`，无测试在跑；构建
 >   `text 125344 / data 41100 / bss 50840`；工作区 clean。
-> - 下一步：先在 0.3m/s 加 wheel_ok/missed trace 或临时容忍 1000ms，完成 1×300/1×1m/5×1m；
+> - 下一步：先在 0.3m/s 采集定位检查记录，完成 1×300/1×1m/5×1m；
 >   再查 0.5m/s TEC（单轮 bench 1..4、终端 60Ω、1/2 反馈对比）；最后双 CAN/100Hz。
 
 - [x] 用户提供三阶段目标并创建本文件。
@@ -366,13 +376,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   - 0.5m/s 的 1×300 曾过（闭环 6mm）但伴随 TEC；1m/5×1m 尚未通过；ACC=0 曾导致 yaw 震荡，
     已加斜坡/限幅/保护但尚未在电机/总线恢复后复验。
   - SerialShell 键盘吞键已修复（NumLock 状态位 0x8 被误判为 Alt + 焦点兜底），59 项测试过，
-    提交 `7e6b59e`；当前构建 `text 125344 / data 41100 / bss 50840`，提交 `23eb2f4`。
+    提交 `7e6b59e`；诊断版/120s 超时构建 `text 126684 / data 41100 / bss 51960`（2026-12-30 合入，未烧录）。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
 - [~] 阶段 1：日志子系统与 CPU 占用实测（100Hz 0.5%）已完成；LVGL 数据显示待换屏恢复；
   接入真实传感器与 100Hz LQR/EKF 后需复测。
-- [ ] 阶段 2：未开始。
+- [~] 阶段 2：正在排查 0.3 m/s 方波第 4 段中止。5×1 m、最终 0.5 m/s、光流与地毯验证尚未完成。
 - [ ] 阶段 3：未开始。
 
 ### 4.1 当前 git / 编译状态
@@ -386,7 +396,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 125344、data 41100、bss 50840**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 126684、data 41100、bss 51960**（诊断版 + 120s 超时；LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -432,7 +442,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
 | [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
 | [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；EKF 与 Shell 台架共用 |
-| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 100Hz `ekf` 任务：每拍 4 电机位置 + 10Hz 电流 + HWT101 + 6 状态 EKF/纯里程计快照；轮速由位置差/实际间隔；CAN 失败 1s 重试 |
+| [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 50 Hz `ekf` 任务，四轮位置异步查询，约 5 Hz 电流，HWT101 和六状态 EKF。快照含位置 fresh 及查询失败掩码 |
 | [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
 | [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
@@ -625,6 +635,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 8. 下一步（按顺序）
 
+当前优先复测 0.3 m/s 方波。先核对 DAP 和串口身份，清场，按 [定位文档第 4 节](Docs/Localization.md)
+从 1×300 mm 开始。若失败，区分 START、PREFLIGHT 和 RUN，核对 fresh、qfail、lost_ms、TEC。
+通过后再做 1×1 m、5×1 m 并尺量偏差。随后排查 0.5 m/s 的 TEC，最后推进双 CAN 和 100 Hz。
+
+其他阶段待办如下。
+
 1. 核心板 bring-up：LED 测试与主固件已上板（2026-12-25）；USART1 shell 正常；屏幕右半损坏
    （硬件拉扯）、左半正常，已停用 LVGL，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；
    1GB microSD 已挂载、`sdtest` 通过、日志子系统已上板验证；SDIO DMA 收尾 4 word 已由
@@ -661,6 +677,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2026-12-29（定位检查记录，基于 99d516b）**。控制层保留最近 40 次定位判定，停车后用
+  `control trace` 读取。测试失败清理时保留原因，报告失败阶段和启动返回码。修正异步查询前后
+  重复读取电机快照的问题。主机注入新应答，原版把 FL 本拍 100 读成下一拍 9999，修改后保持 100。
+  [Test/control_trace](Test/control_trace) 的 7 个控制场景与定位任务测试通过，原有 EKF、LQR
+  主机测试通过。ARM GCC 9.3.1 两次完整构建无告警，较原版 text +1324 B、bss +1120 B，data 不变。
+  此处均为离线结果，未确认上次实车中止原因。
 - **2026-12-21**：创建本文件；记录用户三阶段目标、比赛规则硬约束、工程当前状态
   （未提交的 CubeMX 硬件适配、编译失败原因）、代码地图、初步技术路线和待确认问题。
 - **2026-12-21（硬件读取）**：从嘉立创 EDA 工程「智慧农装」读取核心板/底板网表，新增

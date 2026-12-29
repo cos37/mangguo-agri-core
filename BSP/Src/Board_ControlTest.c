@@ -98,7 +98,14 @@ static void Test_Fail(uint8_t loop, uint8_t leg, int8_t reason)
     s_result.fail_loop = loop;
     s_result.fail_leg = leg;
     s_result.fail_reason = reason;
-    (void)Board_Control_Stop();
+    if (reason < 0)
+    {
+        Board_Control_Stop();
+    }
+    else
+    {
+        Board_Control_StopWithReason((Board_Control_Reason_t)reason);
+    }
 }
 
 static void Test_Task(void *arg)
@@ -140,6 +147,7 @@ static void Test_Task(void *arg)
         float loop_yaw = 0.0f;
 
         s_result.loops_done = loop;
+        s_result.phase = BOARD_TEST_POSE;
         if (Test_GetPose(&loop_x, &loop_y, &loop_yaw) == 0U)
         {
             Test_Fail(loop, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
@@ -156,6 +164,7 @@ static void Test_Task(void *arg)
             int rc;
 
             s_result.leg = leg;
+            s_result.phase = BOARD_TEST_START;
             s_result.elapsed_ms = HAL_GetTick() - start_ms;
             if ((s_stop_request != 0U) || (Board_Localization_IsEnabled() == 0U))
             {
@@ -163,16 +172,22 @@ static void Test_Task(void *arg)
                 break;
             }
             rc = Board_Control_StartMove(dx, dy, s_leg_timeout_ms);
-            if (rc != 0)
+            s_result.start_rc = (int8_t)rc;
+            if (rc != BOARD_CONTROL_OK)
             {
-                int8_t reason = (int8_t)BOARD_CONTROL_REASON_EKF;
-                if (rc == -3)
+                int8_t reason = (int8_t)rc;
+                if (rc == BOARD_CONTROL_ERR_EKF)
+                {
+                    reason = (int8_t)BOARD_CONTROL_REASON_EKF;
+                }
+                else if (rc == BOARD_CONTROL_ERR_BUS)
                 {
                     reason = (int8_t)BOARD_CONTROL_REASON_BUS;
                 }
                 Test_Fail(loop, leg, reason);
                 break;
             }
+            s_result.phase = BOARD_TEST_RUN;
             while (Board_Control_IsActive() != 0U)
             {
                 Test_SamplePower(HAL_GetTick(), 0U);
@@ -220,6 +235,7 @@ static void Test_Task(void *arg)
             break;
         }
 
+        s_result.phase = BOARD_TEST_CLOSURE;
         vTaskDelay(pdMS_TO_TICKS(120U));
         {
             float end_loop_x = 0.0f;
@@ -264,7 +280,7 @@ int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeo
     BaseType_t created;
 
     if ((loops == 0U) || (loops > BOARD_CONTROL_TEST_MAX_LOOPS) ||
-        (distance_m <= 0.0f) || (leg_timeout_ms < 2000U) || (leg_timeout_ms > 60000U))
+        (distance_m <= 0.0f) || (leg_timeout_ms < 2000U) || (leg_timeout_ms > 120000U))
     {
         return -4;
     }

@@ -120,6 +120,37 @@ static void ShellControl_Status(Shell *shell)
                (long)(s.omega_cmd * 1000.0f));
 }
 
+static void ShellControl_Trace(Shell *shell)
+{
+    Board_Control_Trace_t rows[BOARD_CONTROL_TRACE_DEPTH];
+    uint32_t count;
+    uint32_t i;
+
+    // 串口输出占用 Shell，运行时要能立即处理 stop。
+    if (Board_Control_IsActive() || Board_ControlTest_IsActive())
+    {
+        shellPrint(shell, "control trace: wait until stopped\r\n");
+        return;
+    }
+    count = Board_Control_GetTrace(rows, BOARD_CONTROL_TRACE_DEPTH);
+    shellPrint(shell, "control trace: %lu checks, mask bits 0..3=FL1,FR2,RL4,RR3\r\n",
+               (unsigned long)count);
+    shellPrint(shell, "t_ms stage read en valid wheel fresh qfail updates missed age_ms lost_ms reject\r\n");
+    for (i = 0U; i < count; i++)
+    {
+        const Board_Control_Trace_t *r = &rows[i];
+        const char *stage = (r->stage == BOARD_CONTROL_CHECK_RUN) ? "RUN" :
+                            (r->stage == BOARD_CONTROL_CHECK_START) ? "START" : "PREFLIGHT";
+        shellPrint(shell, "%lu %s %u %u %u %u %02X %02X %lu %lu %lu %lu %u\r\n",
+                   (unsigned long)r->tick_ms, stage, (unsigned)r->read_ok,
+                   (unsigned)r->enabled, (unsigned)r->valid, (unsigned)r->wheel_ok,
+                   (unsigned)r->pos_fresh_mask, (unsigned)r->pos_query_fail_mask,
+                   (unsigned long)r->updates, (unsigned long)r->missed,
+                   (unsigned long)r->age_ms, (unsigned long)r->lost_ms,
+                   (unsigned)r->rejected);
+    }
+}
+
 static void ShellControl_TestStatus(Shell *shell)
 {
     Board_ControlTest_Result_t r;
@@ -134,7 +165,7 @@ static void ShellControl_TestStatus(Shell *shell)
                "test: active=%u done=%u failed=%u loop=%u/%u leg=%u/4 legs=%u elapsed=%lums\r\n",
                (unsigned)r.active, (unsigned)r.done, (unsigned)r.failed,
                (unsigned)r.loops_done, (unsigned)r.loops_total,
-               (unsigned)r.leg, (unsigned)r.legs_done,
+               (unsigned)(r.leg + 1U), (unsigned)r.legs_done,
                (unsigned long)r.elapsed_ms);
     shellPrint(shell, "config: dist=%ldmm leg_timeout=%lums\r\n",
                (long)(r.distance_m * 1000.0f), (unsigned long)r.leg_timeout_ms);
@@ -183,17 +214,21 @@ static void ShellControl_TestStatus(Shell *shell)
     }
     if (r.failed != 0U)
     {
+        static const char *const phases[] = {"POSE", "START", "RUN", "CLOSURE"};
+        shellPrint(shell, "fail: loop=%u phase=%s ", (unsigned)(r.fail_loop + 1U),
+                   phases[r.phase]);
+        if ((r.phase == BOARD_TEST_START) || (r.phase == BOARD_TEST_RUN))
+        {
+            shellPrint(shell, "leg=%u start_rc=%d ", (unsigned)(r.fail_leg + 1U),
+                       (int)r.start_rc);
+        }
         if (r.fail_reason >= 0)
         {
-            shellPrint(shell, "fail: loop=%u leg=%u reason=%s\r\n",
-                       (unsigned)(r.fail_loop + 1U), (unsigned)(r.fail_leg + 1U),
-                       ShellControl_ReasonName((uint8_t)r.fail_reason));
+            shellPrint(shell, "reason=%s\r\n", ShellControl_ReasonName((uint8_t)r.fail_reason));
         }
         else
         {
-            shellPrint(shell, "fail: loop=%u leg=%u code=%d\r\n",
-                       (unsigned)(r.fail_loop + 1U), (unsigned)(r.fail_leg + 1U),
-                       (int)r.fail_reason);
+            shellPrint(shell, "code=%d\r\n", (int)r.fail_reason);
         }
     }
 }
@@ -204,10 +239,10 @@ static int ShellControl_TestStart(Shell *shell, long loops, long dist_mm, long t
 
     if ((loops < 1) || (loops > (long)BOARD_CONTROL_TEST_MAX_LOOPS) ||
         (dist_mm < 100) || (dist_mm > 2000) ||
-        (timeout < 2000) || (timeout > 60000))
+        (timeout < 2000) || (timeout > 120000))
     {
         shellPrint(shell,
-                   "usage: control test [loops 1..10] [dist_mm 100..2000] [leg_ms 2000..60000]\r\n");
+                   "usage: control test [loops 1..10] [dist_mm 100..2000] [leg_ms 2000..120000]\r\n");
         return -1;
     }
     rc = Board_ControlTest_Start((uint16_t)loops, (float)dist_mm / 1000.0f,
@@ -251,7 +286,7 @@ static int Shell_CmdControl(int argc, char **argv)
     if (argc < 2)
     {
         shellPrint(shell,
-                   "control status | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
+                   "control status | trace | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
                    "vel <vx_mm_s> <vy_mm_s> [ms]\r\n");
         return 0;
     }
@@ -260,6 +295,11 @@ static int Shell_CmdControl(int argc, char **argv)
     if (strcmp(verb, "status") == 0)
     {
         ShellControl_Status(shell);
+        return 0;
+    }
+    if (strcmp(verb, "trace") == 0)
+    {
+        ShellControl_Trace(shell);
         return 0;
     }
     if (strcmp(verb, "stop") == 0)
@@ -305,9 +345,9 @@ static int Shell_CmdControl(int argc, char **argv)
             return -1;
         }
         if ((a < -3000) || (a > 3000) || (b < -3000) || (b > 3000) ||
-            (timeout < 100) || (timeout > 60000))
+            (timeout < 100) || (timeout > 120000))
         {
-            shellPrint(shell, "control move: dx/dy -3000..3000mm, ms 100..60000\r\n");
+            shellPrint(shell, "control move: dx/dy -3000..3000mm, ms 100..120000\r\n");
             return -1;
         }
         rc = Board_Control_StartMove((float)a / 1000.0f, (float)b / 1000.0f,
@@ -394,7 +434,7 @@ static int Shell_CmdControl(int argc, char **argv)
             return -1;
         }
         if ((a < -400) || (a > 400) || (b < -400) || (b > 400) ||
-            (timeout < 100) || (timeout > 60000))
+            (timeout < 100) || (timeout > 120000))
         {
             shellPrint(shell, "control vel: vx/vy -400..400mm/s, ms 100..60000\r\n");
             return -1;
@@ -411,11 +451,11 @@ static int Shell_CmdControl(int argc, char **argv)
     }
 
     shellPrint(shell,
-               "control status | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
+               "control status | trace | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
                "vel <vx_mm_s> <vy_mm_s> [ms]\r\n");
     return -1;
 }
 
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
-    control, Shell_CmdControl, LQR: status/stop/hold/move/vel/test);
+    control, Shell_CmdControl, PD+FF/LQR: status/trace/stop/hold/move/vel/test);

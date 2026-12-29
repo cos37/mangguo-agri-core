@@ -65,6 +65,35 @@ typedef struct
     float omega_cmd;
 } Board_Control_Status_t;
 
+// 最近的定位判定，按控制任务实际读取顺序保存。停止后保留，下一次命令继续滚动。
+#define BOARD_CONTROL_TRACE_DEPTH 40U
+typedef enum
+{
+    BOARD_CONTROL_CHECK_START,
+    BOARD_CONTROL_CHECK_PREFLIGHT,
+    BOARD_CONTROL_CHECK_RUN
+} Board_Control_Check_t;
+
+typedef struct
+{
+    uint32_t tick_ms;
+    uint32_t age_ms;
+    uint32_t updates;
+    uint32_t missed;
+    uint32_t lost_ms;
+    uint8_t stage;            // Board_Control_Check_t
+    uint8_t read_ok;
+    uint8_t enabled;
+    uint8_t valid;
+    uint8_t wheel_ok;
+    uint8_t pos_fresh_mask;
+    uint8_t pos_query_fail_mask;
+    uint8_t rejected;         // 此次检查直接拒绝启动或触发 EKF 停车
+} Board_Control_Trace_t;
+
+// 返回最近 capacity 条，按时间从旧到新。只复制，不在控制循环内打印。
+uint32_t Board_Control_GetTrace(Board_Control_Trace_t *out, uint32_t capacity);
+
 void Board_Control_Init(void);
 
 // 相对当前车体移动 dx（前）、dy（左），单位 m；yaw 保持当前值。
@@ -78,6 +107,8 @@ int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
 int Board_Control_Hold(uint32_t timeout_ms);
 
 void Board_Control_Stop(void);
+// 自动测试失败时也停轮、失能，但保留触发停车的原因。
+void Board_Control_StopWithReason(Board_Control_Reason_t reason);
 uint8_t Board_Control_IsActive(void);
 uint8_t Board_Control_GetStatus(Board_Control_Status_t *out);
 

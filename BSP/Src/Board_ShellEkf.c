@@ -63,6 +63,8 @@ static void Shell_EkfPrintStatus(Shell *shell)
     Shell_EkfPrintMilli(shell, "w", s.gyro_omega);
     shellPrint(shell, "ok=%u age=%lums\r\n", (unsigned)s.gyro_ok,
                (unsigned long)s.gyro_age_ms);
+    shellPrint(shell, "pos mask: fresh=%02X query_fail=%02X (bits 0..3=FL,FR,RL,RR)\r\n",
+               (unsigned)s.pos_fresh_mask, (unsigned)s.pos_query_fail_mask);
     shellPrint(shell, "wheel: ok=%u mps=[", (unsigned)s.wheel_ok);
     {
         uint32_t i;

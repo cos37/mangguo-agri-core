@@ -11,6 +11,14 @@
 
 #define BOARD_CONTROL_TEST_MAX_LOOPS 10U
 
+typedef enum
+{
+    BOARD_TEST_POSE,
+    BOARD_TEST_START,
+    BOARD_TEST_RUN,
+    BOARD_TEST_CLOSURE
+} Board_ControlTest_Phase_t;
+
 typedef struct
 {
     uint8_t active;
@@ -23,6 +31,8 @@ typedef struct
     uint8_t fail_loop;
     uint8_t fail_leg;
     int8_t fail_reason;       // Board_Control_Reason_t，或负数（启动失败）
+    uint8_t phase;            // Board_ControlTest_Phase_t，失败后保持
+    int8_t start_rc;          // 本段 StartMove 返回值
 
     uint32_t elapsed_ms;
     uint32_t leg_timeout_ms;

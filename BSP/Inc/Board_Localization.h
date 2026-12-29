@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-// 100Hz 定位快照：EKF（陀螺仪 + 四轮里程计）与纯里程计并排发布。
+// 50Hz 定位快照：EKF（陀螺仪 + 四轮里程计）与纯里程计并排发布。
 // 坐标：x 前、y 左、yaw 逆时针；单位 m / rad / rad/s。
 typedef struct
 {
@@ -33,6 +33,9 @@ typedef struct
     uint8_t gyro_ok;
     uint8_t wheel_ok;
     uint8_t valid;
+    // bit0..3 = FL, FR, RL, RR（ID 1,2,4,3），仅涉及位置查询，和动作 ACK 无关。
+    uint8_t pos_fresh_mask;
+    uint8_t pos_query_fail_mask;  // 上一拍位置查询返回失败的轮，不代表总线 TEC
 } Board_Localization_Snapshot_t;
 
 void Board_Localization_Init(void);

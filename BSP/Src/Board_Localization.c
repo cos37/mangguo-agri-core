@@ -1,4 +1,4 @@
-// 100Hz 定位任务：四轮 Emm42 里程计 + HWT101 陀螺仪 6 状态 EKF。
+// 50Hz 定位任务：四轮 Emm42 里程计 + HWT101 陀螺仪 6 状态 EKF。
 // 轮端换算/坐标约定见 Model/KF/inc/mecanum_ekf.h；几何参数见 Board_Config.h。
 // 说明：目前是“轮式里程计 + 陀螺仪”融合，LC307 光流尚未接入。
 // 每拍只查 4 个位置（减少 CAN 帧数/丢帧），轮速由位置差/dt 得到；电流每 10 拍查一次。
@@ -15,11 +15,8 @@
 #include <math.h>
 #include <string.h>
 
-// 0.5m/s 全应答下 CAN ACK 错误(TEC131/LEC3)把 EKF 拖垮；按用户允许先降 EKF 查询
-// 到 50Hz（control 仍 50Hz，速度仍 0.5m/s），把 EKF 位置查询帧减半；双 CAN 后恢复 100Hz。
+// 位置异步查询与控制均为 50Hz。
 #define LOC_PERIOD_MS          20U
-// 控制预检/同步帧会短暂占用 CAN；单拍位置查询失败不应停 1s。
-// 放宽到 15ms、失败后 100ms 重试，EKF 可由陀螺预测跨过短暂窗口。
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U
@@ -64,15 +61,16 @@ static void Loc_Publish(const Board_Localization_Snapshot_t *snap)
 // 异步查询：本拍只发下一轮位置查询（0x36），不等待；上一轮应答在下一拍开头收集。
 // 这样即使 100Hz 同步速度帧/四轮应答让位置应答晚 1~2 拍，EKF 任务也不会阻塞或丢周期；
 // 只有上一轮 4 轮位置都 fresh 才做轮速更新，否则该拍 wheel_ok=0（控制有 500ms 容忍）。
-static void Loc_SendQueries(emm42_motor_t *motors[4], uint8_t query_current)
+static uint8_t Loc_SendQueries(emm42_motor_t *motors[4], uint8_t query_current)
 {
     uint32_t i;
+    uint8_t failed = 0U;
 
     for (i = 0U; i < 4U; i++)
     {
-        if (motors[i] != NULL)
+        if ((motors[i] == NULL) || (emm42_motor_query_position(motors[i]) != 0))
         {
-            (void)emm42_motor_query_position(motors[i]);
+            failed |= (uint8_t)(1U << i);
         }
     }
     if (query_current != 0U)
@@ -85,6 +83,7 @@ static void Loc_SendQueries(emm42_motor_t *motors[4], uint8_t query_current)
             }
         }
     }
+    return failed;
 }
 
 static void Loc_Task(void *arg)
@@ -99,6 +98,7 @@ static void Loc_Task(void *arg)
     uint32_t last_wheel_tick = 0U;
     uint32_t updates = 0U;
     uint32_t missed = 0U;
+    uint8_t query_fail_mask = 0U;
     TickType_t last_wake = xTaskGetTickCount();
 
     (void)arg;
@@ -119,7 +119,6 @@ static void Loc_Task(void *arg)
         float wheel_mps[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         uint32_t gyro_age = 0U;
         uint32_t i;
-        uint8_t all_ok;
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(LOC_PERIOD_MS));
 
@@ -129,6 +128,7 @@ static void Loc_Task(void *arg)
 
         if (s_enabled == 0U)
         {
+            query_fail_mask = 0U;
             // 停用时保留旧位姿方便查看，但不发任何 CAN 查询。
             if (s_lock != NULL)
             {
@@ -143,39 +143,27 @@ static void Loc_Task(void *arg)
             continue;
         }
 
-        now = HAL_GetTick();
         motors[0] = Board_Motor_GetPosition(BOARD_MOTOR_FL);
         motors[1] = Board_Motor_GetPosition(BOARD_MOTOR_FR);
         motors[2] = Board_Motor_GetPosition(BOARD_MOTOR_RL);
         motors[3] = Board_Motor_GetPosition(BOARD_MOTOR_RR);
-        // 先收集上一拍查询的应答；4 轮都 fresh 才在这拍做轮速更新。
-        all_ok = 1U;
-        for (i = 0U; i < 4U; i++)
-        {
-            emm42_motor_snapshot_t snap;
-            if (motors[i] == NULL)
-            {
-                all_ok = 0U;
-                break;
-            }
-            emm42_motor_get_snapshot(motors[i], &snap);
-            if (snap.pos_fresh == 0U)
-            {
-                all_ok = 0U;
-                break;
-            }
-        }
-        wheel_ok = all_ok;
-        // 不等待应答，立刻发下一轮查询；应答在后续拍收齐。
-        Loc_SendQueries(motors, ((updates % 10U) == 0U) ? 1U : 0U);
-        now = HAL_GetTick();
+        // 查询会清 pos_fresh，且 canrx 可抢占本任务。每轮的标志、位置必须来自
+        // 同一次读取，发下一批查询后不能再取本拍的位置。缺一轮也要采完其余轮。
+        out.pos_query_fail_mask = query_fail_mask;
         for (i = 0U; i < 4U; i++)
         {
             if (motors[i] != NULL)
             {
                 emm42_motor_get_snapshot(motors[i], &ms[i]);
+                if (ms[i].pos_fresh != 0U)
+                {
+                    out.pos_fresh_mask |= (uint8_t)(1U << i);
+                }
             }
         }
+        wheel_ok = (out.pos_fresh_mask == 0x0FU) ? 1U : 0U;
+        now = HAL_GetTick();
+        query_fail_mask = Loc_SendQueries(motors, ((updates % 10U) == 0U) ? 1U : 0U);
 
         // 必须同时有 yaw 和 omega 帧；只有角速度时不能把 yaw=0 当成有效测量。
         if ((Board_Imu_GetSnapshot(&imu_snap) != 0U) && (imu_snap.ready != 0U) &&

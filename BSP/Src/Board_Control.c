@@ -93,6 +93,10 @@ static uint8_t s_ready;
 static uint8_t s_settle_active;
 static uint32_t s_settle_start;
 static uint32_t s_wheel_lost_since;
+static uint8_t s_wheel_lost;
+static Board_Control_Trace_t s_trace[BOARD_CONTROL_TRACE_DEPTH];
+static uint32_t s_trace_next;
+static uint32_t s_trace_count;
 static uint32_t s_yaw_bad_since;
 static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
 static uint8_t s_use_pd = 1U; // 默认 PD+前馈；control mode lqr 可切回 LQR
@@ -117,6 +121,83 @@ static void Board_Control_Unlock(void)
     }
 }
 
+uint32_t Board_Control_GetTrace(Board_Control_Trace_t *out, uint32_t capacity)
+{
+    uint32_t count;
+    uint32_t i;
+    uint32_t first;
+    if ((out == NULL) || (s_ready == 0U))
+    {
+        return 0U;
+    }
+    Board_Control_Lock();
+    count = (capacity < s_trace_count) ? capacity : s_trace_count;
+    first = s_trace_next + BOARD_CONTROL_TRACE_DEPTH - count;
+    for (i = 0U; i < count; i++)
+    {
+        out[i] = s_trace[(first + i) % BOARD_CONTROL_TRACE_DEPTH];
+    }
+    Board_Control_Unlock();
+    return count;
+}
+
+// 记录做决定时的同一份快照。起步/停车后预检要求本拍齐全，运行中才计连续缺轮时间。
+static uint8_t Board_Control_CheckLoc(Board_Control_Check_t stage,
+                                     Board_Localization_Snapshot_t *loc)
+{
+    Board_Control_Trace_t row = {0};
+    row.stage = (uint8_t)stage;
+    row.read_ok = Board_Localization_GetSnapshot(loc);
+    row.tick_ms = HAL_GetTick();
+    if (row.read_ok != 0U)
+    {
+        row.age_ms = row.tick_ms - loc->last_update_ms;
+        row.updates = loc->updates;
+        row.missed = loc->missed;
+        row.enabled = loc->enabled;
+        row.valid = loc->valid;
+        row.wheel_ok = loc->wheel_ok;
+        row.pos_fresh_mask = loc->pos_fresh_mask;
+        row.pos_query_fail_mask = loc->pos_query_fail_mask;
+    }
+    if ((stage != BOARD_CONTROL_CHECK_RUN) && (Board_Localization_IsEnabled() == 0U))
+    {
+        row.enabled = 0U;  // ekf stop 可早于下一次快照发布
+    }
+    if ((row.read_ok == 0U) || (row.enabled == 0U) || (row.valid == 0U))
+    {
+        row.rejected = 1U;
+    }
+    else if (stage != BOARD_CONTROL_CHECK_RUN)
+    {
+        row.rejected = (row.wheel_ok == 0U) ? 1U : 0U;
+    }
+    else if (row.wheel_ok != 0U)
+    {
+        s_wheel_lost = 0U;
+    }
+    else
+    {
+        if (s_wheel_lost == 0U)
+        {
+            s_wheel_lost_since = row.tick_ms;
+            s_wheel_lost = 1U;
+        }
+        row.lost_ms = row.tick_ms - s_wheel_lost_since;
+        row.rejected = (row.lost_ms >= BOARD_CONTROL_WHEEL_LOST_ABORT_MS) ? 1U : 0U;
+    }
+
+    Board_Control_Lock();
+    s_trace[s_trace_next] = row;
+    s_trace_next = (s_trace_next + 1U) % BOARD_CONTROL_TRACE_DEPTH;
+    if (s_trace_count < BOARD_CONTROL_TRACE_DEPTH)
+    {
+        s_trace_count++;
+    }
+    Board_Control_Unlock();
+    return (row.rejected == 0U) ? 1U : 0U;
+}
+
 static float Board_Control_Wrap(float angle)
 {
     return atan2f(sinf(angle), cosf(angle));
@@ -134,7 +215,7 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     s_status.reason = (uint8_t)reason;
     Board_Control_Unlock();
     s_settle_active = 0U;
-    s_wheel_lost_since = 0U;
+    s_wheel_lost = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
@@ -148,9 +229,7 @@ static int Board_Control_Preflight(void)
     Board_Localization_Snapshot_t loc;
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    if ((Board_Localization_IsEnabled() == 0U) ||
-        (Board_Localization_GetSnapshot(&loc) == 0U) ||
-        (loc.enabled == 0U) || (loc.valid == 0U) || (loc.wheel_ok == 0U))
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_PREFLIGHT, &loc) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -215,7 +294,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_status.elapsed_ms = 0U;
     Board_Control_Unlock();
     s_settle_active = 0U;
-    s_wheel_lost_since = 0U;
+    s_wheel_lost = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
@@ -290,9 +369,7 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     {
         return BOARD_CONTROL_ERR_ARG;
     }
-    if ((Board_Localization_IsEnabled() == 0U) ||
-        (Board_Localization_GetSnapshot(&loc) == 0U) ||
-        (loc.enabled == 0U) || (loc.valid == 0U) || (loc.wheel_ok == 0U))
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -316,9 +393,7 @@ int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
     {
         return BOARD_CONTROL_ERR_ARG;
     }
-    if ((Board_Localization_IsEnabled() == 0U) ||
-        (Board_Localization_GetSnapshot(&loc) == 0U) ||
-        (loc.enabled == 0U) || (loc.valid == 0U) || (loc.wheel_ok == 0U))
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -330,9 +405,7 @@ int Board_Control_Hold(uint32_t timeout_ms)
 {
     Board_Localization_Snapshot_t loc;
 
-    if ((Board_Localization_IsEnabled() == 0U) ||
-        (Board_Localization_GetSnapshot(&loc) == 0U) ||
-        (loc.enabled == 0U) || (loc.valid == 0U) || (loc.wheel_ok == 0U))
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -342,6 +415,11 @@ int Board_Control_Hold(uint32_t timeout_ms)
 
 void Board_Control_Stop(void)
 {
+    Board_Control_StopWithReason(BOARD_CONTROL_REASON_USER);
+}
+
+void Board_Control_StopWithReason(Board_Control_Reason_t reason)
+{
     if (s_ready == 0U)
     {
         return;
@@ -350,10 +428,10 @@ void Board_Control_Stop(void)
     s_cmd.mode = BOARD_CONTROL_MODE_IDLE;
     s_status.active = 0U;
     s_status.mode = (uint8_t)BOARD_CONTROL_MODE_IDLE;
-    s_status.reason = (uint8_t)BOARD_CONTROL_REASON_USER;
+    s_status.reason = (uint8_t)reason;
     Board_Control_Unlock();
     s_settle_active = 0U;
-    s_wheel_lost_since = 0U;
+    s_wheel_lost = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
@@ -437,30 +515,10 @@ static void Board_Control_Task(void *arg)
             continue;
         }
 
-        if ((Board_Localization_GetSnapshot(&loc) == 0U) ||
-            (loc.enabled == 0U) || (loc.valid == 0U))
+        if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_RUN, &loc) == 0U)
         {
             Board_Control_Abort(BOARD_CONTROL_REASON_EKF);
             continue;
-        }
-        // EKF 位置查询偶发 miss 时 wheel_ok 会短暂为 0（实测 100Hz 下约 10~20%），
-        // 不能因单拍就 abort；允许 500ms 的轮速丢失窗口，期间靠陀螺预测。
-        if (loc.wheel_ok == 0U)
-        {
-            if (s_wheel_lost_since == 0U)
-            {
-                s_wheel_lost_since = HAL_GetTick();
-            }
-            else if ((HAL_GetTick() - s_wheel_lost_since) >=
-                     BOARD_CONTROL_WHEEL_LOST_ABORT_MS)
-            {
-                Board_Control_Abort(BOARD_CONTROL_REASON_EKF);
-                continue;
-            }
-        }
-        else
-        {
-            s_wheel_lost_since = 0U;
         }
         {
             const float yaw_err_now = Board_Control_Wrap(cmd.yaw_ref - loc.yaw);

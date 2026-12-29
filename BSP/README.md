@@ -17,7 +17,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
-| 定位 | `Model/KF`：X 型麦轮里程计 + HWT101 6 状态 EKF（纯 C）；`Board_Localization` 100 Hz 任务（prio 4/1024 字）、`Board_Motor` 4 电机共享实例；光流未接入；见 [Docs/Localization.md](../Docs/Localization.md) |
+| 定位 | `Model/KF` 提供 X 型麦轮里程计和 HWT101 6 状态 EKF。`Board_Localization` 以 50 Hz 异步查询四轮，光流未接入。见 [定位与中止诊断](../Docs/Localization.md) |
 | 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 任务（50Hz，prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；实车 0.1m/0.3m 直行横移全部 TARGET（误差 3~5mm）；**IMU yaw/omega 符号 -1**；见 [Docs/Lqr.md](../Docs/Lqr.md) |
 
 ### 引脚映射
@@ -66,7 +66,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
 - `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。
-- `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h`：100 Hz 定位任务（prio 4、1024 字栈）；每拍查 4 电机位置、每 10 拍查电流 + HWT101，轮速由位置差/实际采样间隔算，发布 EKF/纯里程计快照；CAN 查询超时 5 ms，失败 1 s 重试。
+- `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h` 实现 50 Hz 定位任务（prio 4、1024 字栈）。每轮先读位置与 fresh 标志，再发下一拍查询，发布 EKF 和纯里程计快照。
 - `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
@@ -178,7 +178,9 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `ekf status` | 打印 EKF 位姿/速度、纯里程计、陀螺仪 yaw/omega、四轮速度/电流/位置、更新/丢拍计数 |
 | `ekf reset` | 下一周期把 yaw 对齐当前 HWT101 yaw 并清零位置 |
 | `ekf start` / `ekf stop` | 恢复/暂停 EKF 的 4 电机 CAN 查询；台架 `motor`/`bench motor` 前先 `ekf stop` |
-| `control status` | LQR 目标/位姿/误差/速度指令/终止原因 |
+| `control status` | 当前控制器、目标、位姿、误差、速度指令与终止原因 |
+| `control test status` | 方波进度、圈闭环、失败阶段与启动返回码。段号 1..4 对应前、左、后、右 |
+| `control trace` | 停车后读取最近 40 次定位检查。掩码 bit 0..3 依次对应 FL1、FR2、RL4、RR3。见 [定位文档第 4 节](../Docs/Localization.md) |
 | `control move <dx_mm> <dy_mm> [ms]` | 相对车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
 | `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
 | `control hold [ms]` / `control stop` | 当前位姿保持（0=一直保持）/ 立即停四轮并 disable |
@@ -237,10 +239,9 @@ motor query 1
   `.ioc` 配置但未启动。
 - `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
   `Drivers/Emm42/src`、`Drivers/HWT101/src`、`Drivers/LC307/src`、`Model/KF/src` 加入构建。
-- **100 Hz 定位**：`Board_Localization` 每 10 ms 发 4 电机位置（`0x36`），每 10 拍发 4 条
-  电流（`0x27`），最多等 5 ms 位置 fresh；位置差算纯里程计，位置差/实际间隔算轮速进 EKF
-  （不再每拍查 `0x35`，避免 12 帧/拍压垮 CAN）；HWT101 的 `yaw/omega` 作为陀螺仪测量；
-  任务 prio 4；`canrx` 当前 prio 2（全应答长测时高优先级会挤 EKF，50Hz 长测回 2）。查询失败（如未接电机）后 1 s 重试；默认
+- **50 Hz 定位**。每 20 ms 收上一批位置应答，四轮齐时用位置差和实际间隔算轮速。
+  随后发 4 个位置查询（`0x36`），每 10 个更新周期追加 4 个电流查询（`0x27`）。
+  HWT101 提供 `yaw/omega`，`ekf` 优先级 4，`canrx` 优先级 6。默认
   **不自动查询**（`BOARD_EKF_AUTO_START=0`），接好电机后 `ekf start`。
   实测四轮已上电时：位置查询 100Hz 下 `wheel ok=1`、`missed` 0~100，前/后/左/右位移
   约 ±11~12 cm，CAN TEC 回 0~8。`ekf status` 查看；参数/标定见
@@ -264,8 +265,8 @@ make -j8
 - `build/Mangguo.hex`
 - `build/Mangguo.bin`
 
-当前构建结果（`arm-none-eabi-size`，2026-12-27 加入 EKF/`Board_Localization` 后）：
-text 125344、data 41100、bss 50840，CCM 中另有 40KB FreeRTOS heap（上板实测
+2026-12-29 诊断版使用 ARM GCC 9.3.1，`arm-none-eabi-size` 结果为
+text 126684、data 41100、bss 51960，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）

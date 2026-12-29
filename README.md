@@ -24,7 +24,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 电机 | CAN1 1 Mbps，张大头 Emm42 V5.0 闭环步进，支持多机同步 / 回零 / 状态读取 |
 | 姿态 | HWT101 单轴陀螺仪：USART2（PA2/PA3）115200 8N1，`Board_Imu` 任务解析并发布快照 |
 | 光流 | LC307（优象/WHEELTEC）解析/配置库 + `Board_Flow`；USART3（CN10）19200 8N1，50 Hz 14 字节帧，自动监听/配置/重试；见 [Docs/OpticalFlow_LC307.md](Docs/OpticalFlow_LC307.md) |
-| 定位 | 100 Hz `ekf` 任务：X 型麦轮四轮里程计（Emm42 位置/速度，5.18:1，轮径 7.7 cm）+ HWT101 yaw/omega 6 状态 EKF；纯算法在 `Model/KF`；光流尚未接入；见 [Docs/Localization.md](Docs/Localization.md) |
+| 定位 | 50 Hz `ekf` 任务，异步采集 Emm42 位置，融合四轮里程计和 HWT101 yaw/omega。光流尚未接入。见 [定位与中止诊断](Docs/Localization.md) |
 | 运动控制 | 当前 50 Hz 控制/EKF、PD+FF（LQR 可选）、临时 0.3m/s 调试；直行/横行 + yaw 保持，`Model/Lqr` 内环 LQR + 外环位置；`control move/vel/hold/stop`；四轮用 `Board_Motor_SetWheelRpmSync` 同步下发；见 [Docs/Lqr.md](Docs/Lqr.md) |
 | 工程 | STM32CubeMX 6.5.0 + FW_F4 V1.27.1，GCC Makefile |
 
@@ -89,11 +89,11 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | 任务 | 优先级 | 栈（字） | 职责 |
 | --- | --- | --- | --- |
 | `logo` | 2 | 1024 | 上电画一次大肥鱼 logo 后退出（LVGL 不再创建） |
-| `canrx` | 2 | 512 | 解析 Emm42 CAN 回传（当前 50Hz 长测配置；全应答下高优先级会挤 EKF） |
+| `canrx` | 6 | 512 | 解析 Emm42 CAN 回传 |
 | `flow` | 2 | 1024 | LC307 USART3 监听/配置/解析/快照（`Board_Flow`） |
 | `imu` | 2 | 512 | HWT101 USART2 解析/快照（`Board_Imu`） |
-| `ekf` | 4 | 1024 | 100 Hz 四轮里程计 + HWT101 EKF，轮询 4 电机并发布定位快照（`Board_Localization`） |
-| `ctrl` | 5 | 1024 | 100 Hz 直行/横行 LQR：EKF 快照 → `Model/Lqr` → 麦轮逆运动学 → 四轮同步（`Board_Control`） |
+| `ekf` | 4 | 1024 | 50 Hz 四轮里程计 + HWT101 EKF，异步轮询并发布定位快照（`Board_Localization`） |
+| `ctrl` | 5 | 768 | 50 Hz 直行/横行，PD+FF 默认，LQR 可选，麦轮逆运动学与四轮同步（`Board_Control`） |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
 | `log` | 1 | 2048 | 低优先级日志任务：环形缓冲 → 4 KB 批量 FatFs 写入 / 分段 / sync |
 
@@ -127,7 +127,7 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 - **HWT101 实时接入**：USART2 RX 中断只写 StreamBuffer，`imu` 任务解析并发布快照；
   `imu status` 看实时 yaw/omega/帧计数/年龄，`imu live [ms]` 按帧打印；
   `imu test/decode` 保留解析器离线自测。`bench sensors` 同时统计 LC307 + HWT101 帧率。
-- **100 Hz 定位（当前无光流）**：`Board_Localization` 每拍发 4 电机位置（`0x36`），电流每
+- **50 Hz 定位（当前无光流）**：`Board_Localization` 每拍发 4 电机位置（`0x36`），电流每
   10 拍查一次；用位置差/实际采样间隔算轮速，进 EKF 并用 HWT101 `yaw/omega` 校正；
   `Board_Motor` 统一 4 个电机对象，`ekf` 与台架 `motor` 命令共用。**默认不自动查询**
   （`BOARD_EKF_AUTO_START=0`），接好电机后 `ekf start`。实车四轮已测：位置查询 100Hz 下
@@ -270,7 +270,8 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `motor speed <id> <rpm> [acc] [sync]` / `bench trigger [id]` | 单电机同步测试：预置 `sync=1` 速度后广播（0）或指定地址（1..255）`FF 66` 触发 |
 | `ekf status` | EKF/纯里程计/陀螺仪/四轮速度、电流、位置与更新计数 |
 | `ekf reset` / `ekf start` / `ekf stop` | 对齐 yaw/清位置；暂停/恢复 EKF 的 CAN 查询（台架电机测试前先 stop） |
-| `control status` | LQR 目标/位姿/误差/速度指令/终止原因 |
+| `control status` | 控制器、目标、位姿、误差、速度指令与终止原因 |
+| `control trace` | 停车后读取最近 40 次定位检查，区分起步、预检和运行中止。详见 [定位文档第 4 节](Docs/Localization.md) |
 | `control test [loops] [dist_mm] [leg_ms]` / `control test status` / `control test stop` | 自动方波精度测试：前/左/后/右各 D，循环 N 次（默认 5×1000mm）；status 看每段/每圈/最终漂移 |
 | `control move <dx_mm> <dy_mm> [ms]` | 相对当前车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
 | `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
