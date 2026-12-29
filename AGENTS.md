@@ -72,7 +72,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   旧数据缺少阶段和连续缺轮时长，暂时无法判定当时是哪一种。
 > - 新增 `control trace` 和测试失败阶段。每轮 fresh 和位置从同一份查询前快照读取。
 >   保留 50 Hz、PD+FF、临时 0.3 m/s、500 ms、ID1/2 可选 ACK，未改 CAN 驱动或自动重试。
-> - 诊断版 + 120s 段超时: text 126684 / data 41100 / bss 51960。**已合入并推送**（commit 见 `git log`）；本机无 Horco DAP、COM8 为空，**未烧录/未实车**。
+> - 诊断版 + 120s 段超时: text 126684 / data 41100 / bss 51960。**已合入并本地提交 `c011aaf`**；GitHub push 因网络 reset 暂未成功（待重试）。本机无 Horco DAP、COM8 为空，**未烧录/未实车**。
 >   接车清场后先测 1×300 mm，停车后在复位或下一条运动命令前保存 `control test status`、
 >   `control trace`、`control status`、`ekf status`、`can`，再决定下一步。
 
