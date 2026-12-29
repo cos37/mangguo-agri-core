@@ -44,6 +44,11 @@ static emm42_tx_frame_t g_emm42_tx_queue[EMM42_TX_QUEUE_SIZE];
 static volatile uint16_t g_emm42_tx_head;
 static volatile uint16_t g_emm42_tx_tail;
 static volatile uint16_t g_emm42_tx_count;
+static volatile uint16_t g_emm42_tx_high_water;
+static volatile uint32_t g_emm42_tx_full_count;
+static volatile uint32_t g_emm42_tx_add_fail_count;
+static volatile uint32_t g_emm42_tx_isr_calls;
+static volatile uint32_t g_emm42_tx_pump_calls;
 
 static void emm42_tx_pump(void);
 
@@ -245,6 +250,7 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
     primask = emm42_enter_critical();
     if (g_emm42_tx_count >= EMM42_TX_QUEUE_SIZE)
     {
+        g_emm42_tx_full_count++;
         emm42_exit_critical(primask);
         motor->tx_error_count++;
         return -1;
@@ -257,6 +263,10 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
     memcpy(slot->data, data, length);
     g_emm42_tx_head = (uint16_t)((g_emm42_tx_head + 1U) % EMM42_TX_QUEUE_SIZE);
     g_emm42_tx_count++;
+    if (g_emm42_tx_count > g_emm42_tx_high_water)
+    {
+        g_emm42_tx_high_water = g_emm42_tx_count;
+    }
     emm42_exit_critical(primask);
 
     /* kick：入队后立刻尝试占 mailbox。即使当前 3 个邮箱都满，之后 TX 空中断
@@ -269,6 +279,7 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
    空中断上下文都会调用；队列空或没有空邮箱时立即返回，不等待、不阻塞。 */
 static void emm42_tx_pump(void)
 {
+    g_emm42_tx_pump_calls++;
     for (;;)
     {
         emm42_tx_frame_t frame;
@@ -300,6 +311,7 @@ static void emm42_tx_pump(void)
         status = HAL_CAN_AddTxMessage(frame.hcan, &header, frame.data, &mailbox);
         if (status != HAL_OK)
         {
+            g_emm42_tx_add_fail_count++;
             if (frame.motor != NULL)
             {
                 frame.motor->tx_error_count++;
@@ -311,7 +323,26 @@ static void emm42_tx_pump(void)
 
 void emm42_motor_tx_isr(void)
 {
+    g_emm42_tx_isr_calls++;
     emm42_tx_pump();
+}
+
+void emm42_motor_get_tx_stats(emm42_tx_stats_t *out)
+{
+    uint32_t primask;
+
+    if (out == NULL)
+    {
+        return;
+    }
+    primask = emm42_enter_critical();
+    out->used = g_emm42_tx_count;
+    out->high_water = g_emm42_tx_high_water;
+    out->queue_full = g_emm42_tx_full_count;
+    out->add_fail = g_emm42_tx_add_fail_count;
+    out->isr_calls = g_emm42_tx_isr_calls;
+    out->pump_calls = g_emm42_tx_pump_calls;
+    emm42_exit_critical(primask);
 }
 
 /* 把一个不含地址的命令拆包并通过 CAN 发出。 */

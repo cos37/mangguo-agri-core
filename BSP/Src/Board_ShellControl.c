@@ -99,8 +99,9 @@ static void ShellControl_Status(Shell *shell)
         shellPrint(shell, "control: not initialized\r\n");
         return;
     }
-    shellPrint(shell, "control: active=%u mode=%s reason=%s elapsed=%lums timeout=%lums\r\n",
+    shellPrint(shell, "control: active=%u mode=%s ctrl=%s reason=%s elapsed=%lums timeout=%lums\r\n",
                (unsigned)s.active, ShellControl_ModeName(s.mode),
+               (s.controller != 0U) ? "PD+FF" : "LQR",
                ShellControl_ReasonName(s.reason),
                (unsigned long)s.elapsed_ms, (unsigned long)s.timeout_ms);
     shellPrint(shell, "target: x=%ldmm y=%ldmm yaw=%lddeg\r\n",
@@ -318,6 +319,29 @@ static int Shell_CmdControl(int argc, char **argv)
         shellPrint(shell, "control: MOVE started dx=%ldmm dy=%ldmm timeout=%ldms\r\n",
                    a, b, timeout);
         return 0;
+    }
+    if (strcmp(verb, "mode") == 0)
+    {
+        if (argc == 2)
+        {
+            shellPrint(shell, "control: controller=%s\r\n",
+                       (Board_Control_GetController() != 0U) ? "PD+FF" : "LQR");
+            return 0;
+        }
+        if (strcmp(argv[2], "pd") == 0)
+        {
+            Board_Control_SetController(1U);
+            shellPrint(shell, "control: controller=PD+FF (yaw PD + 位置P/速度反馈)\r\n");
+            return 0;
+        }
+        if (strcmp(argv[2], "lqr") == 0)
+        {
+            Board_Control_SetController(0U);
+            shellPrint(shell, "control: controller=LQR\r\n");
+            return 0;
+        }
+        shellPrint(shell, "usage: control mode [pd|lqr]\r\n");
+        return -1;
     }
     if (strcmp(verb, "test") == 0)
     {

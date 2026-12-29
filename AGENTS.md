@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-27（Asia/Shanghai）
+- 最后更新：2026-12-29（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -16,7 +16,7 @@
 处于 bring-up 阶段，主控已集成 FreeRTOS + LVGL + SDIO/FatFs + LetterShell +
 Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz 麦轮里程计/陀螺仪 EKF。
 
-- 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)
+- 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)、**[2026-12-29 最新交接摘要](Docs/Handoff_2026-12-29.md)**
 - 硬件/软件结构、任务划分见上述 README；修改代码前务必读 [BSP/README.md](BSP/README.md) 的
   「CubeMX 重新生成后的检查清单」。
 
@@ -65,6 +65,23 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 - 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
 
 ## 4. 当前进度（2026-12-27）
+
+> **2026-12-29 最新交接状态（先读这个）**：完整版见 [Docs/Handoff_2026-12-29.md](Docs/Handoff_2026-12-29.md)。
+> - 用户当前要求：**先不用 LQR，改用 PD+前馈（yaw PD+前馈）先测 EKF 精度**；最终底盘速度
+>   仍 **0.5m/s 不降**，当前为定位问题**临时降到 0.3m/s**；ID1/ID2 反馈关闭（ID3/ID4 开）。
+> - 已修：4 号驱动板/终端/bus-off；2/4 单轮 bench 确认能接收执行；CAN TX 队列 128 + TXQ 诊断，
+>   `full=0/add_fail=0/txerr=0`、TX 完成中断及时；SerialShell 键盘问题（`7e6b59e`）。
+> - 当前固件：50Hz 控制/EKF、PD+FF、临时 0.3m/s、800rpm、ACC=0+8000rpm/s 斜坡、
+>   EKF 异步查询、yaw 25°/500ms 保护、死区/LPF/斜率（详细参数见交接文档）。
+> - 已验证：0.3m/s PD 1×300 前 3 段完成，TEC=0；中止时位置误差 5/6mm、yaw 0°，第 4 段
+>   EKF abort；0.5m/s PD 1×300 曾 TARGET 14mm/TEC0；1×1m 位置到 7mm 但 timeout。
+> - 未解决（按优先级）：① 0.3m/s 第 4 段 EKF abort（TEC=0，missed 542，疑 wheel_ok 短暂丢）；
+>   ② 0.5m/s 运动 TEC 112~164（ACK/bit 类，队列已排除；0.3m/s TEC=0）；③ 5×1m 精度未完成；
+>   ④ 100Hz 仅 hold 不 abort（TEC 141），运动未过；双 CAN 未改线。
+> - 当前板子：`control stop`、`ekf stop`、四轮 disable、`TEC=0`，无测试在跑；构建
+>   `text 125344 / data 41100 / bss 50840`；工作区 clean。
+> - 下一步：先在 0.3m/s 加 wheel_ok/missed trace 或临时容忍 1000ms，完成 1×300/1×1m/5×1m；
+>   再查 0.5m/s TEC（单轮 bench 1..4、终端 60Ω、1/2 反馈对比）；最后双 CAN/100Hz。
 
 - [x] 用户提供三阶段目标并创建本文件。
 - [x] 已熟悉工程结构、任务模型、BSP/驱动库、构建方式（2026-12-21）。
@@ -349,7 +366,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   - 0.5m/s 的 1×300 曾过（闭环 6mm）但伴随 TEC；1m/5×1m 尚未通过；ACC=0 曾导致 yaw 震荡，
     已加斜坡/限幅/保护但尚未在电机/总线恢复后复验。
   - SerialShell 键盘吞键已修复（NumLock 状态位 0x8 被误判为 Alt + 焦点兜底），59 项测试过，
-    提交 `7e6b59e`；当前构建 `text 123840 / data 41096 / bss 48512`，提交 `23eb2f4`。
+    提交 `7e6b59e`；当前构建 `text 125344 / data 41100 / bss 50840`，提交 `23eb2f4`。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -369,7 +386,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 123840、data 41096、bss 48512**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 125344、data 41100、bss 50840**（LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -434,7 +451,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
 | [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) | 自动方波测试任务（前/左/后/右×N，`control test`）；记录每段/每圈/最终精度；按需创建、结束自删 |
-| [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz 稳定基线，含 100Hz 控制/EKF + 50Hz 同步试验路径）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m/0.3m 直行横移闭环通过 |
+| [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz、PD+FF 默认、0.3m/s 临时调试；LQR 可选）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m/0.3m 直行横移闭环通过 |
 | [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
 | [Docs/CubeMX_Sync_2026-12-21.md](Docs/CubeMX_Sync_2026-12-21.md) | **2026-12-21 新板引脚同步说明**：`.ioc` 变更、CubeMX 命令行生成方法/踩坑、手工补丁清单、验证结果与待确认项 |

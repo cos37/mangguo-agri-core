@@ -32,7 +32,9 @@ extern "C" {
 
 #define EMM42_MAX_MOTORS        16U
 #define EMM42_RX_QUEUE_SIZE     32U
-#define EMM42_TX_QUEUE_SIZE     32U
+// 32 帧在 100Hz 全应答/高负载下可能被瞬间打满；扩到 128 帧（约 4KB bss），
+// 同时用 tx_stats 区分“队列满”与“AddTxMessage 失败/中断未及时接力”。
+#define EMM42_TX_QUEUE_SIZE     128U
 #define EMM42_CHECKSUM_BYTE     0x6BU
 
 /* 方向：00 = CW，01 = CCW */
@@ -204,6 +206,21 @@ void emm42_motor_process_rx(void);
    该中断说明 TX 邮箱刚空出来，继续从 TX 队列取帧发送。
    队列为空时直接返回；下一次入队会重新 kick，不会把发送卡死。 */
 void emm42_motor_tx_isr(void);
+
+/* TX 队列/中断诊断：used/high_water/queue_full/add_fail/isr_calls/pump_calls。
+   txerr 只是总和；这里能区分“32/128 帧队列满”与“HAL_CAN_AddTxMessage 失败”，
+   以及 TX 邮箱空中断是否在及时接力。 */
+typedef struct
+{
+    uint16_t used;
+    uint16_t high_water;
+    uint32_t queue_full;
+    uint32_t add_fail;
+    uint32_t isr_calls;
+    uint32_t pump_calls;
+} emm42_tx_stats_t;
+
+void emm42_motor_get_tx_stats(emm42_tx_stats_t *out);
 
 /* 可选：ISR 入队后调用该钩子。钩子内应使用 FromISR API；传 NULL 取消通知。 */
 void emm42_motor_set_rx_notify(emm42_motor_rx_notify_t notify, void *context);

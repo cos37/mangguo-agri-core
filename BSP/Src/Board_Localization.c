@@ -15,7 +15,9 @@
 #include <math.h>
 #include <string.h>
 
-#define LOC_PERIOD_MS          10U
+// 0.5m/s 全应答下 CAN ACK 错误(TEC131/LEC3)把 EKF 拖垮；按用户允许先降 EKF 查询
+// 到 50Hz（control 仍 50Hz，速度仍 0.5m/s），把 EKF 位置查询帧减半；双 CAN 后恢复 100Hz。
+#define LOC_PERIOD_MS          20U
 // 控制预检/同步帧会短暂占用 CAN；单拍位置查询失败不应停 1s。
 // 放宽到 15ms、失败后 100ms 重试，EKF 可由陀螺预测跨过短暂窗口。
 #define LOC_TASK_STACK_WORDS   1024U

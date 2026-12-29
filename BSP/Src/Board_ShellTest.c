@@ -418,6 +418,7 @@ static int Shell_CmdCan(int argc, char **argv)
 {
     Shell *shell = Board_Shell_Get();
     uint32_t esr;
+    emm42_tx_stats_t tx_stats;
 
     (void)argc;
     (void)argv;
@@ -433,6 +434,14 @@ static int Shell_CmdCan(int argc, char **argv)
                (unsigned long)((esr >> 24) & 0xFFU),
                (unsigned long)((esr >> 4) & 0x07U),
                (unsigned long)((esr >> 2) & 0x01U));
+    emm42_motor_get_tx_stats(&tx_stats);
+    shellPrint(shell,
+               "TXQ: used=%u high=%u full=%lu add_fail=%lu isr=%lu pump=%lu\r\n",
+               (unsigned)tx_stats.used, (unsigned)tx_stats.high_water,
+               (unsigned long)tx_stats.queue_full,
+               (unsigned long)tx_stats.add_fail,
+               (unsigned long)tx_stats.isr_calls,
+               (unsigned long)tx_stats.pump_calls);
     return 0;
 }
 

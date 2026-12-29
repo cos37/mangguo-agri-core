@@ -34,12 +34,41 @@
 #define BOARD_CONTROL_SETTLE_MS    300U
 #define BOARD_CONTROL_WHEEL_LOST_ABORT_MS 500U
 #define BOARD_CONTROL_MAX_MOVE_M   3.0f
-#define BOARD_CONTROL_MAX_VEL_MPS  0.5f
+// 临时降速验证：0.5m/s 运动时 TEC 升高/EKF 丢拍，先降到 0.3m/s 确认 PD+EKF 闭环与 TEC。
+#define BOARD_CONTROL_MAX_VEL_MPS  0.3f
 // 单轮电机上限 600rpm（Board_Motor 硬限制）；合成运动时四轮可能超限，
 // 控制层按比例缩放四轮指令，而不是让 Board_Motor 直接报错中止。
 // 0.5m/s 车体速度 → 轮端 124rpm → 电机 642rpm；750rpm 时 yaw 纠偏余量不足（1m 直行漂 21°），
 // 提到 900rpm（轮端 0.7m/s）作为 0.5m/s 的纠偏/叠加余量。
 #define BOARD_CONTROL_MAX_MOTOR_RPM 800.0f
+
+// 简单 PD+前馈（先验证 EKF；不使用 LQR）：
+// - 位置模式：车体系位置 P 生成 v_base，v_cmd = v_base - kd_v * v_actual；
+// - 速度模式：v_cmd = v_ff + kv*(v_ff - v_actual)（前馈）；
+// - yaw 环：omega_ref = 0（定航向），omega_cmd = kp_yaw*e_yaw - kd_yaw*omega_actual；
+//   e_yaw 的微分即 -omega_actual，因此这里是 PD + 0 前馈；若以后有 yaw 角速度前馈再叠加。
+// 增益刻意保守：先保证不震荡，再谈 0.5m/s 的快速性。
+#define BOARD_CONTROL_PD_KP_POS   0.80f
+#define BOARD_CONTROL_PD_KD_VEL   0.20f
+#define BOARD_CONTROL_PD_KV       0.80f
+// 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
+// 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
+#define BOARD_CONTROL_PD_KP_YAW   10.00f
+#define BOARD_CONTROL_PD_KD_YAW   2.00f
+#define BOARD_CONTROL_PD_MAX_OMEGA 1.00f
+// PD 死区/滤波/指令斜率（之前只有到位判定 8mm/2°/30mm/s，控制器本身没有死区，
+// 到点后仍按 10*e-2*w 打满，形成 yaw 速率极限环）：位置 6mm、yaw 2°、omega 0.20rad/s；
+// omega 做一阶低通，omega_cmd 每拍最多变化 0.20rad/s（50Hz ≈10rad/s²），避免 bang-bang。
+#define BOARD_CONTROL_PD_DEADBAND_M 0.004f
+#define BOARD_CONTROL_PD_DEADBAND_DEG 2.0f
+#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.20f
+#define BOARD_CONTROL_PD_OMEGA_LPF 0.35f
+#define BOARD_CONTROL_PD_OMEGA_SLEW 0.20f
+// 控制器输出死区（LQR/PD 共用）：位置到点附近仍有 EKF 速度噪声/微小误差时，
+// 不再让 vx/vy 或 omega 抖轮；yaw 死区同 PD：2°且 |omega|<0.2rad/s。
+// 注意：位置 P=0.8 时 18mm 误差只有 14mm/s；若输出死区设 15mm/s 会把最后 18mm 全部吃掉，
+// 导致控制停在 18mm 外永远不到 8mm 到位判定。输出死区只做抗速度噪声，取 2mm/s。
+#define BOARD_CONTROL_OUT_DEADBAND_MPS 0.002f
 
 typedef struct
 {
@@ -66,6 +95,9 @@ static uint32_t s_settle_start;
 static uint32_t s_wheel_lost_since;
 static uint32_t s_yaw_bad_since;
 static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
+static uint8_t s_use_pd = 1U; // 默认 PD+前馈；control mode lqr 可切回 LQR
+static float s_omega_filt;    // PD yaw 的 omega 一阶低通
+static float s_last_omega_cmd;
 
 static void Board_Control_Task(void *arg);
 
@@ -105,6 +137,8 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     s_wheel_lost_since = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
+    s_omega_filt = 0.0f;
+    s_last_omega_cmd = 0.0f;
 }
 
 // 启动预检：EKF 必须在跑，且四轮 enable + 零速同步命令都能收到 02 ACK。
@@ -173,6 +207,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_status.active = 1U;
     s_status.mode = (uint8_t)mode;
     s_status.reason = (uint8_t)BOARD_CONTROL_REASON_NONE;
+    s_status.controller = (s_use_pd != 0U) ? 1U : 0U;
     s_status.timeout_ms = timeout_ms;
     s_status.x_ref = x_ref;
     s_status.y_ref = y_ref;
@@ -183,6 +218,8 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_wheel_lost_since = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
+    s_omega_filt = 0.0f;
+    s_last_omega_cmd = 0.0f;
     return BOARD_CONTROL_OK;
 }
 
@@ -221,8 +258,8 @@ void Board_Control_Init(void)
     s_lqr.k[2][3] = 1.9706708f;
     s_lqr.kp_x = 1.0f;
     s_lqr.kp_y = 1.0f;
-    s_lqr.max_vx = 0.50f;
-    s_lqr.max_vy = 0.50f;
+    s_lqr.max_vx = 0.30f;
+    s_lqr.max_vy = 0.30f;
     // 0.5m/s 时给 yaw 留轮速余量：max_omega 从 1.5 降到 1.0 rad/s（差速 ±0.105m/s），
     // 前进 0.5 + yaw 0.105 = 0.605m/s → 约 776rpm，低于 800rpm 上限，避免缩放削 yaw。
     s_lqr.max_omega = 1.0f;
@@ -319,6 +356,8 @@ void Board_Control_Stop(void)
     s_wheel_lost_since = 0U;
     s_yaw_bad_since = 0U;
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
+    s_omega_filt = 0.0f;
+    s_last_omega_cmd = 0.0f;
 
     (void)Board_Motor_StopAll();
     (void)Board_Motor_EnableAll(0U, 0U);
@@ -348,6 +387,22 @@ uint8_t Board_Control_GetStatus(Board_Control_Status_t *out)
     *out = s_status;
     Board_Control_Unlock();
     return 1U;
+}
+
+void Board_Control_SetController(uint8_t use_pd)
+{
+    s_use_pd = (use_pd != 0U) ? 1U : 0U;
+    if (s_ready != 0U)
+    {
+        Board_Control_Lock();
+        s_status.controller = s_use_pd;
+        Board_Control_Unlock();
+    }
+}
+
+uint8_t Board_Control_GetController(void)
+{
+    return s_use_pd;
 }
 
 static void Board_Control_Task(void *arg)
@@ -432,17 +487,106 @@ static void Board_Control_Task(void *arg)
         pose.x = loc.x;
         pose.y = loc.y;
         pose.yaw = loc.yaw;
-        if (mecanum_lqr_step(&s_lqr,
-                             (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
-                                 ? MECANUM_LQR_MODE_VELOCITY
-                                 : MECANUM_LQR_MODE_POSITION,
-                             cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
-                             cmd.vx_ff, cmd.vy_ff,
-                             &pose, loc.vx, loc.vy, loc.omega,
-                             &vx_cmd, &vy_cmd, &omega_cmd) != 0)
+        if (s_use_pd != 0U)
+        {
+            // 简单 PD + 前馈（先验证 EKF）：不依赖 LQR 模型/增益。
+            const float yaw_err = Board_Control_Wrap(cmd.yaw_ref - loc.yaw);
+            s_omega_filt += BOARD_CONTROL_PD_OMEGA_LPF *
+                            (loc.omega - s_omega_filt);
+            if (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
+            {
+                // 速度前馈 + 速度 P；yaw 用 PD 保持当前航向。
+                vx_cmd = cmd.vx_ff +
+                         BOARD_CONTROL_PD_KV * (cmd.vx_ff - loc.vx);
+                vy_cmd = cmd.vy_ff +
+                         BOARD_CONTROL_PD_KV * (cmd.vy_ff - loc.vy);
+            }
+            else
+            {
+                // 世界系位置误差转到车体系，外环位置 P；速度阻尼 D；无位置前馈。
+                const float cos_y = cosf(loc.yaw);
+                const float sin_y = sinf(loc.yaw);
+                const float ex = cmd.x_ref - loc.x;
+                const float ey = cmd.y_ref - loc.y;
+                float e_bx = cos_y * ex + sin_y * ey;
+                float e_by = -sin_y * ex + cos_y * ey;
+                float vx_ref;
+                float vy_ref;
+                if (fabsf(e_bx) < BOARD_CONTROL_PD_DEADBAND_M) { e_bx = 0.0f; }
+                if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
+                vx_ref = cmd.vx_ff + BOARD_CONTROL_PD_KP_POS * e_bx;
+                vy_ref = cmd.vy_ff + BOARD_CONTROL_PD_KP_POS * e_by;
+                vx_cmd = vx_ref - BOARD_CONTROL_PD_KD_VEL * loc.vx;
+                vy_cmd = vy_ref - BOARD_CONTROL_PD_KD_VEL * loc.vy;
+            }
+            if ((fabsf(yaw_err) <
+                 (BOARD_CONTROL_PD_DEADBAND_DEG * BOARD_CONTROL_PI / 180.0f)) &&
+                (fabsf(s_omega_filt) < BOARD_CONTROL_PD_DEADBAND_OMEGA))
+            {
+                omega_cmd = 0.0f;
+            }
+            else
+            {
+                omega_cmd = BOARD_CONTROL_PD_KP_YAW * yaw_err -
+                            BOARD_CONTROL_PD_KD_YAW * s_omega_filt;
+            }
+            if (vx_cmd > s_lqr.max_vx) { vx_cmd = s_lqr.max_vx; }
+            if (vx_cmd < -s_lqr.max_vx) { vx_cmd = -s_lqr.max_vx; }
+            if (vy_cmd > s_lqr.max_vy) { vy_cmd = s_lqr.max_vy; }
+            if (vy_cmd < -s_lqr.max_vy) { vy_cmd = -s_lqr.max_vy; }
+            if (omega_cmd > BOARD_CONTROL_PD_MAX_OMEGA)
+            {
+                omega_cmd = BOARD_CONTROL_PD_MAX_OMEGA;
+            }
+            if (omega_cmd < -BOARD_CONTROL_PD_MAX_OMEGA)
+            {
+                omega_cmd = -BOARD_CONTROL_PD_MAX_OMEGA;
+            }
+            {
+                float delta = omega_cmd - s_last_omega_cmd;
+                if (delta > BOARD_CONTROL_PD_OMEGA_SLEW)
+                {
+                    omega_cmd = s_last_omega_cmd + BOARD_CONTROL_PD_OMEGA_SLEW;
+                }
+                else if (delta < -BOARD_CONTROL_PD_OMEGA_SLEW)
+                {
+                    omega_cmd = s_last_omega_cmd - BOARD_CONTROL_PD_OMEGA_SLEW;
+                }
+                s_last_omega_cmd = omega_cmd;
+            }
+        }
+        else if (mecanum_lqr_step(&s_lqr,
+                                  (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
+                                      ? MECANUM_LQR_MODE_VELOCITY
+                                      : MECANUM_LQR_MODE_POSITION,
+                                  cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
+                                  cmd.vx_ff, cmd.vy_ff,
+                                  &pose, loc.vx, loc.vy, loc.omega,
+                                  &vx_cmd, &vy_cmd, &omega_cmd) != 0)
         {
             Board_Control_Abort(BOARD_CONTROL_REASON_LQR);
             continue;
+        }
+
+        {
+            // LQR 路径没有 PD 分支内部的死区；这里对 LQR 输出也做相同死区，
+            // 避免到点附近仍持续打轮造成 yaw/位置极限环。
+            const float yaw_err_out =
+                Board_Control_Wrap(cmd.yaw_ref - loc.yaw);
+            if (fabsf(vx_cmd) < BOARD_CONTROL_OUT_DEADBAND_MPS)
+            {
+                vx_cmd = 0.0f;
+            }
+            if (fabsf(vy_cmd) < BOARD_CONTROL_OUT_DEADBAND_MPS)
+            {
+                vy_cmd = 0.0f;
+            }
+            if ((fabsf(yaw_err_out) <
+                 (BOARD_CONTROL_PD_DEADBAND_DEG * BOARD_CONTROL_PI / 180.0f)) &&
+                (fabsf(loc.omega) < BOARD_CONTROL_PD_DEADBAND_OMEGA))
+            {
+                omega_cmd = 0.0f;
+            }
         }
 
         mecanum_inverse(&s_params, vx_cmd, vy_cmd, omega_cmd, wheel_mps);

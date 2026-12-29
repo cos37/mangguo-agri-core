@@ -41,6 +41,7 @@ typedef struct
     uint8_t active;
     uint8_t mode;               // Board_Control_Mode_t
     uint8_t reason;             // Board_Control_Reason_t
+    uint8_t controller;         // 0=LQR, 1=PD+前馈（yaw PD + 位置P/速度阻尼）
     uint32_t timeout_ms;
     uint32_t elapsed_ms;
 
@@ -79,5 +80,9 @@ int Board_Control_Hold(uint32_t timeout_ms);
 void Board_Control_Stop(void);
 uint8_t Board_Control_IsActive(void);
 uint8_t Board_Control_GetStatus(Board_Control_Status_t *out);
+
+// 控制器选择：0=LQR（原 100Hz/50Hz 整定路径），1=简单 PD+前馈（默认，先验证 EKF）。
+void Board_Control_SetController(uint8_t use_pd);
+uint8_t Board_Control_GetController(void);
 
 #endif /* BOARD_CONTROL_H */
