@@ -434,7 +434,7 @@ static int Shell_CmdControl(int argc, char **argv)
             return -1;
         }
         if ((a < -400) || (a > 400) || (b < -400) || (b > 400) ||
-            (timeout < 100) || (timeout > 120000))
+            (timeout < 100) || (timeout > 60000))
         {
             shellPrint(shell, "control vel: vx/vy -400..400mm/s, ms 100..60000\r\n");
             return -1;

@@ -164,6 +164,7 @@ static void Test_Task(void *arg)
             int rc;
 
             s_result.leg = leg;
+            s_result.start_rc = 0;
             s_result.phase = BOARD_TEST_START;
             s_result.elapsed_ms = HAL_GetTick() - start_ms;
             if ((s_stop_request != 0U) || (Board_Localization_IsEnabled() == 0U))

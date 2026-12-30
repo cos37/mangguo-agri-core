@@ -72,7 +72,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   旧数据缺少阶段和连续缺轮时长，暂时无法判定当时是哪一种。
 > - 新增 `control trace` 和测试失败阶段。每轮 fresh 和位置从同一份查询前快照读取。
 >   保留 50 Hz、PD+FF、临时 0.3 m/s、500 ms、ID1/2 可选 ACK，未改 CAN 驱动或自动重试。
-> - 诊断版 + 120s 段超时: text 126684 / data 41100 / bss 51960。**已合入并本地提交 `c011aaf`**；GitHub push 因网络 reset 暂未成功（待重试）。本机无 Horco DAP、COM8 为空，**未烧录/未实车**。
+> - 诊断版 + 120s 段超时: text 126668 / data 41100 / bss 51960。**已合入并本地提交 `c011aaf`**；GitHub push 因网络 reset 暂未成功（待重试）。本机无 Horco DAP、COM8 为空，**未烧录/未实车**。
 >   接车清场后先测 1×300 mm，停车后在复位或下一条运动命令前保存 `control test status`、
 >   `control trace`、`control status`、`ekf status`、`can`，再决定下一步。
 
@@ -89,7 +89,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ② 0.5m/s 运动 TEC 112~164（ACK/bit 类，队列已排除；0.3m/s TEC=0）；③ 5×1m 精度未完成；
 >   ④ 100Hz 仅 hold 不 abort（TEC 141），运动未过；双 CAN 未改线。
 > - 当前板子：`control stop`、`ekf stop`、四轮 disable、`TEC=0`，无测试在跑；构建
->   `text 125344 / data 41100 / bss 50840`；工作区 clean。
+>   `text 125344 / data 41100 / bss 50840`（99d516b 时；诊断版见上 126668）；工作区 clean。
 > - 下一步：先在 0.3m/s 采集定位检查记录，完成 1×300/1×1m/5×1m；
 >   再查 0.5m/s TEC（单轮 bench 1..4、终端 60Ω、1/2 反馈对比）；最后双 CAN/100Hz。
 
@@ -357,7 +357,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
     - 5×1m 0.5m/s 首测：前 1m 段 30s timeout，yaw 118°→93°（碰撞/障碍导致），**该次作废**；
     - 提速：`BOARD_MOTOR_MAX_RPM=750`、`BOARD_CONTROL_MAX_MOTOR_RPM=750`、LQR max 0.5m/s；
       0.5m/s 1×300mm 闭环 6mm/TEC=141（曾被碰撞，暂不作为定论）。
-  - **当前 0.5m/s 测试建议**：清场后先 `control test 1 1000 60000`，再 `control test 5 1000 60000`；
+  - **当前 0.5m/s 测试建议**：清场后先 `control test 1 1000 90000`，再 `control test 5 1000 90000`；
     `control test` 默认每段 60s。100Hz 全同步 + 异步 EKF 尚未在清场后验证，等测试完成再升级。
   - 试过 CAN TX 队列状态机（32 帧队列 + canrx 1ms + prio 6）：bench PASS 但 EKF 漏拍
     （TEC 63、missed 858），已回退直发；ID2 action ACK 恒 00/00 但执行 → 仅 ID2 重发 3 次后
@@ -376,7 +376,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   - 0.5m/s 的 1×300 曾过（闭环 6mm）但伴随 TEC；1m/5×1m 尚未通过；ACC=0 曾导致 yaw 震荡，
     已加斜坡/限幅/保护但尚未在电机/总线恢复后复验。
   - SerialShell 键盘吞键已修复（NumLock 状态位 0x8 被误判为 Alt + 焦点兜底），59 项测试过，
-    提交 `7e6b59e`；诊断版/120s 超时构建 `text 126684 / data 41100 / bss 51960`（2026-12-30 合入，未烧录）。
+    提交 `7e6b59e`；诊断版/120s 超时构建 `text 126668 / data 41100 / bss 51960`（2026-12-30 合入，未烧录）。
 - [ ] 待用户确认：TOF 实际插哪个 6P 口（H4/H5/H6）、时钟 HSE/HSI、TIM1 通道/频率、
   HWT101 波特率、I2C 上拉等（见第 7 节）。
 - [ ] 上板验证：LCD 背光/刷屏、CAN1 PD0/PD1、SD 热插拔、按键/LED、TIM1 波形。
@@ -396,7 +396,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 126684、data 41100、bss 51960**（诊断版 + 120s 超时；LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 126668、data 41100、bss 51960**（诊断版 + 120s 超时；LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -677,6 +677,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2026-12-30（复检诊断版）**：复核 EKF 读取顺序与 control trace 状态机；修 `control vel` 超时上限/usage 不一致（恢复 60s，`control test`/`control move` 保持 120s）；每个测试段开始清零 `start_rc`；同步 1m 复测命令为 90000ms、构建 126668/41100/51960。主机回归全部通过；仍未烧录/实车（无 DAP）。
 - **2026-12-29（定位检查记录，基于 99d516b）**。控制层保留最近 40 次定位判定，停车后用
   `control trace` 读取。测试失败清理时保留原因，报告失败阶段和启动返回码。修正异步查询前后
   重复读取电机快照的问题。主机注入新应答，原版把 FL 本拍 100 读成下一拍 9999，修改后保持 100。

@@ -103,7 +103,7 @@ control stop
 
 ### 4.2 安全
 
-- 命令范围：`dx/dy ±3m`、`vx/vy ±0.4m/s`、`omega` 由 LQR 限幅；`timeout` 100..60000ms；
+- 命令范围：`dx/dy ±3m`、`vx/vy ±0.4m/s`、`omega` 由 LQR 限幅；`timeout` 100..120000ms；
 - `control move` 到位/超时自动停；`control vel` 超时自动停；`control hold` 需手动 stop；
 - EKF 丢失/无效、LQR 参数错误、CAN 发送失败 → 立即停四轮并 disable，记录原因；
 - 启动预检与 `bench move` 共用“四轮 ACK 齐全才触发”的安全原则。实测 **ID2（FR）action ACK 恒为

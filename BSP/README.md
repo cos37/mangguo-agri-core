@@ -266,7 +266,7 @@ make -j8
 - `build/Mangguo.bin`
 
 2026-12-29 诊断版使用 ARM GCC 9.3.1，`arm-none-eabi-size` 结果为
-text 126684、data 41100、bss 51960，CCM 中另有 40KB FreeRTOS heap（上板实测
+text 126668、data 41100、bss 51960，CCM 中另有 40KB FreeRTOS heap（上板实测
 `heap` 空闲 **7784 B**，2026-12-27，默认 `ekf` off、无电机；此前 `imu` 后约 12KB）。
 （含 `cpu`/`lograte`、run-time stats、`flow`、`imu`、`ekf` 任务与 LC307 配置表；日志 CPU 占用实测见
 [Docs/Logging.md](../Docs/Logging.md) 6.1；EKF 主机仿真见 [Model/KF/README.md](../Model/KF/README.md)。）
