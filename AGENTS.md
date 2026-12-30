@@ -80,12 +80,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   后轮 ID3/ID4 仍间歇缺 fresh（`missed` 503，fresh 03/0B），但不再导致 EKF 过冲。
 > - **最新构建**：`text 139784 / data 41100 / bss 62376`，无 warning；已合并
 >   `shell-fs-dev` 的 LetterShell FatFs 命令/编辑器（305 主机测试通过）。
-> - **烧录状态**：最后一次 `BOARD_FLOW_SCALE=2.9` 固件**尚未烧录**：DAP 出现
->   `CMSIS-DAP command CMD_INFO failed` / COM8 `semaphore timeout`，需用户重新插拔
->   DAP USB（或给目标重新上电）后再 `flash.sh -i cmsis-dap --speed 500 --no-build`。
-> - **下一步（明天）**：插好 DAP 烧录 → `can`/`ekf status` 看 flow → 跑 10cm 确认
->   scale=2.9 → 再跑 1.5m/30cm 复测；之后查后轮回包、光流 y 轴/lateral、odom 打滑、
->   速度偏慢（1.5m 用 11.3s）；车未摆正时 `control move` 只保持起点 yaw，不会自动回正。
+> - **烧录状态**：DAP 重插后 **`8bce375` 构建已烧录成功（Verified OK）**；上电 `can` 两路
+>   TEC0，`flow` ready/valid，EKF 默认停。**`BOARD_FLOW_SCALE=2.9` 尚未实车验证**。
+> - **Shell FS**：代码已上板；当前 SD `SD CD=yes init=no`、`sdmount` 返回 `f_mount=1`，
+>   所以 `pwd/mkdir/touch/write/append/cat` 都只能报 "SD not mounted"；**未完成实机 FS 测试**，
+>   需检查 SD 卡/卡座后 `sdmount` 再测。
+> - **下一步（明天）**：先 `ekf start`/`can` 确认 scale=2.9 后跑 10cm → 1.5m/30cm 复测；
+>   之后查后轮回包、光流 y 轴/lateral、odom 打滑、速度偏慢（1.5m 用 11.3s）；车未摆正时
+>   `control move` 只保持起点 yaw，不会自动回正；SD 修好后测 `mkdir/touch/write/edit`。
 > - 车当前保持停止；`control IDLE`、EKF 停；未再发运动命令。
 > 完整记录见 [Docs/Handoff_2026-12-29.md 第 11/12 节](Docs/Handoff_2026-12-29.md)。
 > - **3/4 号电机装反（用户确认）**：3 号现在左后(RL)、4 号现在右后(RR)；软件映射改为
