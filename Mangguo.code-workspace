@@ -1,0 +1,28 @@
+{
+    "folders": [
+        {
+            "path": "."
+        }
+    ],
+    "settings": {
+        "cmake.configureOnOpen": false,
+        "cmake.autoDetectSourceDirectory": false,
+        "cmake.options.advanced": {
+            "build": {
+                "statusBarVisibility": "hidden",
+                "projectStatusVisibility": "hidden"
+            }
+        },
+        "terminal.integrated.shellIntegration.enabled": false,
+        "files.associations": {
+            "*.h": "c"
+        }
+    },
+    "extensions": {
+        "recommendations": [
+            "cl.eide",
+            "marus25.cortex-debug",
+            "ms-vscode.cpptools"
+        ]
+    }
+}

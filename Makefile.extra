@@ -96,3 +96,7 @@ C_DEFS += -DLV_CONF_INCLUDE_SIMPLE
 # letter-shell's float parser type-puns through a pointer; disable strict
 # aliasing so -O2 cannot turn that into an unexpected result.
 CFLAGS += -fno-strict-aliasing
+
+# LetterShell uses pre-C23 function declarations with unspecified arguments.
+# GCC 15 defaults to gnu23, where an empty parameter list means (void).
+CFLAGS += -std=gnu17
