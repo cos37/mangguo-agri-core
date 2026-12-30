@@ -1,5 +1,5 @@
 // LC307 光流模块 UART 绑定 + 后台任务。
-// 模块接 USART3（PD8 TX / PD9 RX，底板 CN10），19200 8N1；协议/配置命令在 Drivers/LC307。
+// 模块接 USART6（PC6 TX / PC7 RX，底板 CN9），19200 8N1；协议/配置命令在 Drivers/LC307。
 #include "Board_Flow.h"
 #include "main.h"
 #include "usart.h"
@@ -104,7 +104,7 @@ static uint8_t Flow_SendAckCommand(const uint8_t *cmd, uint16_t length,
 {
     uint8_t ack[3];
 
-    if (HAL_UART_Transmit(&huart3, (uint8_t *)cmd, length,
+    if (HAL_UART_Transmit(&huart6, (uint8_t *)cmd, length,
                           FLOW_TX_TIMEOUT_MS) != HAL_OK)
     {
         return 0U;
@@ -150,7 +150,7 @@ static uint8_t Flow_Configure(void)
 
     {
         uint8_t end = LC307_CMD_END;
-        if (HAL_UART_Transmit(&huart3, &end, 1U, FLOW_TX_TIMEOUT_MS) != HAL_OK)
+        if (HAL_UART_Transmit(&huart6, &end, 1U, FLOW_TX_TIMEOUT_MS) != HAL_OK)
         {
             return 0U;
         }
@@ -173,28 +173,28 @@ static uint8_t Flow_WaitFrames(uint32_t wait_ms)
     return 0U;
 }
 
-// 初始化 USART3/模块。返回 0 表示本轮失败，调用方稍后重试。
+// 初始化 USART6/模块。返回 0 表示本轮失败，调用方稍后重试。
 static uint8_t Flow_Setup(void)
 {
     s_ready = 0U;
     s_last_frame_ms = 0U;
     Flow_Publish();
 
-    huart3.Init.BaudRate = 19200U;
-    if (HAL_UART_Init(&huart3) != HAL_OK)
+    huart6.Init.BaudRate = 19200U;
+    if (HAL_UART_Init(&huart6) != HAL_OK)
     {
         return 0U;
     }
     // 清掉重新初始化前的残留标志，再打开 RXNE/错误中断。
-    (void)USART3->SR;
-    (void)USART3->DR;
+    (void)USART6->SR;
+    (void)USART6->DR;
     Flow_ClearRx();
     lc307_init(&s_flow);
-    HAL_NVIC_SetPriority(USART3_IRQn, 6U, 0U);
-    HAL_NVIC_ClearPendingIRQ(USART3_IRQn);
-    HAL_NVIC_EnableIRQ(USART3_IRQn);
-    __HAL_UART_ENABLE_IT(&huart3, UART_IT_RXNE);
-    USART3->CR3 |= USART_CR3_EIE;
+    HAL_NVIC_SetPriority(USART6_IRQn, 6U, 0U);
+    HAL_NVIC_ClearPendingIRQ(USART6_IRQn);
+    HAL_NVIC_EnableIRQ(USART6_IRQn);
+    __HAL_UART_ENABLE_IT(&huart6, UART_IT_RXNE);
+    USART6->CR3 |= USART_CR3_EIE;
 
     // 先监听 1.5s：若模块只复位了 MCU、没有断电，它应该已经在输出，直接跳过配置。
     if (Flow_WaitFrames(FLOW_LISTEN_MS))
@@ -260,16 +260,16 @@ static void Board_Flow_Task(void *arg)
     }
 }
 
-// USART3 接收中断：只把字节送入 StreamBuffer，解析在 Board_Flow_Task。
-void USART3_IRQHandler(void)
+// USART6 接收中断：只把字节送入 StreamBuffer，解析在 Board_Flow_Task。
+void USART6_IRQHandler(void)
 {
     BaseType_t woken = pdFALSE;
-    uint32_t sr = USART3->SR;
+    uint32_t sr = USART6->SR;
 
     if ((sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_NE |
                USART_SR_FE | USART_SR_PE)) != 0U)
     {
-        uint8_t byte = (uint8_t)USART3->DR;
+        uint8_t byte = (uint8_t)USART6->DR;
         if (((sr & USART_SR_RXNE) != 0U) && (s_rx != NULL))
         {
             (void)xStreamBufferSendFromISR(s_rx, &byte, 1U, &woken);

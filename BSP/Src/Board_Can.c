@@ -14,6 +14,8 @@
 #define BOARD_CAN_SLAVE_START_BANK 14U
 
 static volatile uint8_t s_can_started[2];
+// 启动失败定位：-1 未尝试，-2 过滤器配置失败，-3 HAL_CAN_Start 失败，-4 通知使能失败。
+static volatile int8_t s_can_start_rc[2] = {-1, -1};
 
 static int Board_Can_StartBus(uint8_t bus, uint8_t filter_bank)
 {
@@ -73,26 +75,30 @@ static int Board_Can_StartBus(uint8_t bus, uint8_t filter_bank)
 
     if (HAL_CAN_ConfigFilter(hcan, &filter) != HAL_OK)
     {
+        s_can_start_rc[idx] = -2;
         HAL_NVIC_DisableIRQ(rx_irq);
         HAL_NVIC_DisableIRQ(tx_irq);
-        return -1;
+        return -2;
     }
     if (HAL_CAN_Start(hcan) != HAL_OK)
     {
+        s_can_start_rc[idx] = -3;
         HAL_NVIC_DisableIRQ(rx_irq);
         HAL_NVIC_DisableIRQ(tx_irq);
-        return -1;
+        return -3;
     }
     if (HAL_CAN_ActivateNotification(hcan,
                                      CAN_IT_RX_FIFO0_MSG_PENDING |
                                      CAN_IT_TX_MAILBOX_EMPTY) != HAL_OK)
     {
+        s_can_start_rc[idx] = -4;
         HAL_NVIC_DisableIRQ(rx_irq);
         HAL_NVIC_DisableIRQ(tx_irq);
-        return -1;
+        return -4;
     }
 
     s_can_started[idx] = 1U;
+    s_can_start_rc[idx] = 0;
     return 0;
 }
 
@@ -127,6 +133,19 @@ uint8_t Board_Can_IsStarted(uint8_t bus)
         return s_can_started[1];
     }
     return 0U;
+}
+
+int Board_Can_StartResult(uint8_t bus)
+{
+    if (bus == 1U)
+    {
+        return (int)s_can_start_rc[0];
+    }
+    if (bus == 2U)
+    {
+        return (int)s_can_start_rc[1];
+    }
+    return -1;
 }
 
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)

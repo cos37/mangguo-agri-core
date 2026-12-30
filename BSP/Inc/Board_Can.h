@@ -10,5 +10,6 @@ int Board_Can2_Start(void);
 uint8_t Board_Can1_IsStarted(void);
 uint8_t Board_Can2_IsStarted(void);
 uint8_t Board_Can_IsStarted(uint8_t bus); // bus=1/2
+int Board_Can_StartResult(uint8_t bus);   // 0=OK, -1 未尝试, -2 过滤器, -3 Start, -4 通知
 
 #endif /* BOARD_CAN_H */

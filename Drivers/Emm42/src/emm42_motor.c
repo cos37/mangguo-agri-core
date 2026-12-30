@@ -24,11 +24,13 @@ static volatile uint16_t g_emm42_rx_count;
 static emm42_motor_rx_notify_t g_emm42_rx_notify;
 static void *g_emm42_rx_notify_context;
 
-/* TX 队列 + 状态机：
+/* TX 队列 + 状态机（2026-12-30 双 CAN：每总线独立队列）：
    - 发送命令只负责入队，并在入队后 kick 一次（emm42_tx_pump），绝不阻塞等邮箱；
    - 3 个 TX 邮箱发完后由 CAN TX 邮箱空中断回调 emm42_motor_tx_isr() 继续泵队列；
    - 队列为空时 ISR 直接返回，不留下“必须等下一次中断才触发”的卡死状态：
-     下一次 enqueue 会再次 kick。
+     下一次 enqueue 会再次 kick；
+   - **每条 CAN 各自 128 帧**：CAN1 故障/bus-off 时不会堵住 CAN2 的查询与触发；
+     之前的单一队列在 CAN1 mailbox 满时会队头阻塞，CAN2 一帧都发不出去。
    注意：TX 中断里要调用 HAL_CAN_AddTxMessage，因此 pump 在关中断临界区内
    完成“取队首 + 占邮箱”，避免任务与 ISR 同时抢 mailbox。 */
 typedef struct
@@ -40,15 +42,28 @@ typedef struct
     uint8_t data[8];
 } emm42_tx_frame_t;
 
-static emm42_tx_frame_t g_emm42_tx_queue[EMM42_TX_QUEUE_SIZE];
-static volatile uint16_t g_emm42_tx_head;
-static volatile uint16_t g_emm42_tx_tail;
-static volatile uint16_t g_emm42_tx_count;
+typedef struct
+{
+    emm42_tx_frame_t frames[EMM42_TX_QUEUE_SIZE];
+    volatile uint16_t head;
+    volatile uint16_t tail;
+    volatile uint16_t count;
+} emm42_tx_bus_queue_t;
+
+#define EMM42_TX_BUS_COUNT 2U
+
+static emm42_tx_bus_queue_t g_emm42_txq[EMM42_TX_BUS_COUNT];
 static volatile uint16_t g_emm42_tx_high_water;
 static volatile uint32_t g_emm42_tx_full_count;
 static volatile uint32_t g_emm42_tx_add_fail_count;
 static volatile uint32_t g_emm42_tx_isr_calls;
 static volatile uint32_t g_emm42_tx_pump_calls;
+
+static uint32_t emm42_tx_bus_index(CAN_HandleTypeDef *hcan)
+{
+    // 双 CAN 工程：CAN1 使用队列 0，CAN2 使用队列 1；其它实例也归到 0。
+    return ((hcan != NULL) && (hcan->Instance == CAN2)) ? 1U : 0U;
+}
 
 static void emm42_tx_pump(void);
 
@@ -239,7 +254,10 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
                              const uint8_t *data, uint8_t length)
 {
     emm42_tx_frame_t *slot;
+    emm42_tx_bus_queue_t *queue;
+    uint32_t bus;
     uint32_t primask;
+    uint16_t total;
 
     if ((motor == NULL) || (motor->hcan == NULL) || (data == NULL) ||
         (length == 0U) || (length > 8U))
@@ -247,25 +265,28 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
         return -1;
     }
 
+    bus = emm42_tx_bus_index(motor->hcan);
+    queue = &g_emm42_txq[bus];
     primask = emm42_enter_critical();
-    if (g_emm42_tx_count >= EMM42_TX_QUEUE_SIZE)
+    if (queue->count >= EMM42_TX_QUEUE_SIZE)
     {
         g_emm42_tx_full_count++;
         emm42_exit_critical(primask);
         motor->tx_error_count++;
         return -1;
     }
-    slot = &g_emm42_tx_queue[g_emm42_tx_head];
+    slot = &queue->frames[queue->head];
     slot->motor = motor;
     slot->hcan = motor->hcan;
     slot->ext_id = ext_id;
     slot->dlc = length;
     memcpy(slot->data, data, length);
-    g_emm42_tx_head = (uint16_t)((g_emm42_tx_head + 1U) % EMM42_TX_QUEUE_SIZE);
-    g_emm42_tx_count++;
-    if (g_emm42_tx_count > g_emm42_tx_high_water)
+    queue->head = (uint16_t)((queue->head + 1U) % EMM42_TX_QUEUE_SIZE);
+    queue->count++;
+    total = (uint16_t)(g_emm42_txq[0].count + g_emm42_txq[1].count);
+    if (total > g_emm42_tx_high_water)
     {
-        g_emm42_tx_high_water = g_emm42_tx_count;
+        g_emm42_tx_high_water = total;
     }
     emm42_exit_critical(primask);
 
@@ -275,49 +296,56 @@ static int emm42_send_packet(emm42_motor_t *motor, uint32_t ext_id,
     return 0;
 }
 
-/* 从队首取帧并尽量填满空闲 TX 邮箱。任务上下文（enqueue kick）和 TX 邮箱
-   空中断上下文都会调用；队列空或没有空邮箱时立即返回，不等待、不阻塞。 */
+/* 每条总线各自从队首取帧并尽量填满空闲 TX 邮箱。任务上下文（enqueue kick）和
+   TX 邮箱空中断上下文都会调用；一条总线空/满不影响另一条总线；不等待、不阻塞。 */
 static void emm42_tx_pump(void)
 {
+    uint32_t bus;
+
     g_emm42_tx_pump_calls++;
-    for (;;)
+    for (bus = 0U; bus < EMM42_TX_BUS_COUNT; bus++)
     {
-        emm42_tx_frame_t frame;
-        CAN_TxHeaderTypeDef header = {0};
-        uint32_t mailbox = 0U;
-        uint32_t primask;
-        HAL_StatusTypeDef status;
+        emm42_tx_bus_queue_t *queue = &g_emm42_txq[bus];
 
-        primask = emm42_enter_critical();
-        if (g_emm42_tx_count == 0U)
+        for (;;)
         {
-            emm42_exit_critical(primask);
-            return;
-        }
-        frame = g_emm42_tx_queue[g_emm42_tx_tail];
-        if (HAL_CAN_GetTxMailboxesFreeLevel(frame.hcan) == 0U)
-        {
-            emm42_exit_critical(primask);
-            return;
-        }
-        g_emm42_tx_tail = (uint16_t)((g_emm42_tx_tail + 1U) % EMM42_TX_QUEUE_SIZE);
-        g_emm42_tx_count--;
+            emm42_tx_frame_t frame;
+            CAN_TxHeaderTypeDef header = {0};
+            uint32_t mailbox = 0U;
+            uint32_t primask;
+            HAL_StatusTypeDef status;
 
-        header.ExtId = frame.ext_id;
-        header.IDE = CAN_ID_EXT;
-        header.RTR = CAN_RTR_DATA;
-        header.DLC = frame.dlc;
-        header.TransmitGlobalTime = DISABLE;
-        status = HAL_CAN_AddTxMessage(frame.hcan, &header, frame.data, &mailbox);
-        if (status != HAL_OK)
-        {
-            g_emm42_tx_add_fail_count++;
-            if (frame.motor != NULL)
+            primask = emm42_enter_critical();
+            if (queue->count == 0U)
             {
-                frame.motor->tx_error_count++;
+                emm42_exit_critical(primask);
+                break;
             }
+            frame = queue->frames[queue->tail];
+            if (HAL_CAN_GetTxMailboxesFreeLevel(frame.hcan) == 0U)
+            {
+                emm42_exit_critical(primask);
+                break;
+            }
+            queue->tail = (uint16_t)((queue->tail + 1U) % EMM42_TX_QUEUE_SIZE);
+            queue->count--;
+
+            header.ExtId = frame.ext_id;
+            header.IDE = CAN_ID_EXT;
+            header.RTR = CAN_RTR_DATA;
+            header.DLC = frame.dlc;
+            header.TransmitGlobalTime = DISABLE;
+            status = HAL_CAN_AddTxMessage(frame.hcan, &header, frame.data, &mailbox);
+            if (status != HAL_OK)
+            {
+                g_emm42_tx_add_fail_count++;
+                if (frame.motor != NULL)
+                {
+                    frame.motor->tx_error_count++;
+                }
+            }
+            emm42_exit_critical(primask);
         }
-        emm42_exit_critical(primask);
     }
 }
 
@@ -336,7 +364,7 @@ void emm42_motor_get_tx_stats(emm42_tx_stats_t *out)
         return;
     }
     primask = emm42_enter_critical();
-    out->used = g_emm42_tx_count;
+    out->used = (uint16_t)(g_emm42_txq[0].count + g_emm42_txq[1].count);
     out->high_water = g_emm42_tx_high_water;
     out->queue_full = g_emm42_tx_full_count;
     out->add_fail = g_emm42_tx_add_fail_count;

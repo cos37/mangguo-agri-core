@@ -438,7 +438,13 @@ static int Shell_CmdCan(int argc, char **argv)
 
         if (Board_Can_IsStarted(bus) == 0U)
         {
-            shellPrint(shell, "CAN%u: not started\r\n", (unsigned)bus);
+            esr = cans[i]->Instance->ESR;
+            shellPrint(shell,
+                       "CAN%u: not started (start_rc=%d state=%u err=0x%08lX ESR=0x%08lX)\r\n",
+                       (unsigned)bus, Board_Can_StartResult(bus),
+                       (unsigned)cans[i]->State,
+                       (unsigned long)cans[i]->ErrorCode,
+                       (unsigned long)esr);
             continue;
         }
         esr = cans[i]->Instance->ESR;

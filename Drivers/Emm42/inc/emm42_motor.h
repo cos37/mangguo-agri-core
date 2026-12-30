@@ -32,8 +32,9 @@ extern "C" {
 
 #define EMM42_MAX_MOTORS        16U
 #define EMM42_RX_QUEUE_SIZE     32U
-// 32 帧在 100Hz 全应答/高负载下可能被瞬间打满；扩到 128 帧（约 4KB bss），
-// 同时用 tx_stats 区分“队列满”与“AddTxMessage 失败/中断未及时接力”。
+// 每路 CAN 独立 128 帧：32 帧在 100Hz 全应答/高负载下可能被瞬间打满；
+// 双 CAN 下不能共用单一队列（CAN1 满/bus-off 会队头阻塞 CAN2）。用 tx_stats
+// 区分“队列满”与“AddTxMessage 失败/中断未及时接力”。
 #define EMM42_TX_QUEUE_SIZE     128U
 #define EMM42_CHECKSUM_BYTE     0x6BU
 

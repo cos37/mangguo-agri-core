@@ -75,8 +75,9 @@
 #define BOARD_MOTOR_CAN_FR      2U
 #define BOARD_MOTOR_CAN_RR      2U
 #define BOARD_MOTOR_CAN_RL      1U
-#define BOARD_TRACK_WIDTH_M     0.20912f   // 左右轮心距：20.912 cm
-#define BOARD_WHEELBASE_M       0.1214f    // 前后轮心距：12.14 cm
+// 2026-12-30 用户实测更新：车体宽 21.5 cm、长 12.15 cm（按轮心距/轴距使用）。
+#define BOARD_TRACK_WIDTH_M     0.215f     // 左右轮心距：21.5 cm
+#define BOARD_WHEELBASE_M       0.1215f    // 前后轮心距：12.15 cm
 #define BOARD_WHEEL_DIAMETER_M  0.077f     // 麦轮直径：7.7 cm
 #define BOARD_WHEEL_RADIUS_M    (0.5f * BOARD_WHEEL_DIAMETER_M)
 #define BOARD_GEAR_RATIO        5.18f      // 电机:轮 = 5.18:1
