@@ -1,4 +1,4 @@
-// LetterShell 测试指令：Emm42 电机、CAN1 总线、HWT101 解析器、传感器/电机 bench。
+// LetterShell 测试指令：Emm42 电机、CAN1/CAN2 总线、HWT101 解析器、传感器/电机 bench。
 // 这些命令只用于台架调试，不参与控制逻辑；正式业务请直接调用驱动库 API。
 #include "Board_Shell.h"
 #include "Board_Can.h"
@@ -109,6 +109,8 @@ static void Shell_MotorPrintSnapshot(Shell *shell, long id)
 
 static int Shell_MotorInit(Shell *shell, long id)
 {
+    uint8_t bus;
+
     if ((id <= 0) || (id > 255))
     {
         shellPrint(shell, "motor init: id must be 1..255\r\n");
@@ -119,9 +121,15 @@ static int Shell_MotorInit(Shell *shell, long id)
         shellPrint(shell, "motor init: id=%ld already registered\r\n", id);
         return 0;
     }
-    if (Board_Can1_IsStarted() == 0U)
+    bus = Board_Motor_CanForId((uint8_t)id);
+    if (bus == 0U)
     {
-        shellPrint(shell, "motor init: CAN1 not started\r\n");
+        shellPrint(shell, "motor init: id=%ld not in FL1/FR2/RR3/RL4 map\r\n", id);
+        return -1;
+    }
+    if (Board_Can_IsStarted(bus) == 0U)
+    {
+        shellPrint(shell, "motor init: CAN%u not started\r\n", (unsigned)bus);
         return -1;
     }
     if (Board_Motor_Register((uint8_t)id) != 0)
@@ -130,7 +138,7 @@ static int Shell_MotorInit(Shell *shell, long id)
                    (unsigned)BOARD_MOTOR_COUNT);
         return -1;
     }
-    shellPrint(shell, "motor id=%ld registered on CAN1\r\n", id);
+    shellPrint(shell, "motor id=%ld registered on CAN%u\r\n", id, (unsigned)bus);
     return 0;
 }
 
@@ -417,23 +425,32 @@ static int Shell_CmdMotor(int argc, char **argv)
 static int Shell_CmdCan(int argc, char **argv)
 {
     Shell *shell = Board_Shell_Get();
+    CAN_HandleTypeDef *cans[2] = {&hcan1, &hcan2};
+    uint32_t i;
     uint32_t esr;
     emm42_tx_stats_t tx_stats;
 
     (void)argc;
     (void)argv;
-    if (Board_Can1_IsStarted() == 0U)
+    for (i = 0U; i < 2U; i++)
     {
-        shellPrint(shell, "CAN1: not started\r\n");
-        return 0;
+        uint8_t bus = (uint8_t)(i + 1U);
+
+        if (Board_Can_IsStarted(bus) == 0U)
+        {
+            shellPrint(shell, "CAN%u: not started\r\n", (unsigned)bus);
+            continue;
+        }
+        esr = cans[i]->Instance->ESR;
+        shellPrint(shell, "CAN%u started, ESR=0x%08lX\r\n", (unsigned)bus,
+                   (unsigned long)esr);
+        shellPrint(shell, "CAN%u TEC=%lu REC=%lu LEC=%lu BOFF=%lu\r\n",
+                   (unsigned)bus,
+                   (unsigned long)((esr >> 16) & 0xFFU),
+                   (unsigned long)((esr >> 24) & 0xFFU),
+                   (unsigned long)((esr >> 4) & 0x07U),
+                   (unsigned long)((esr >> 2) & 0x01U));
     }
-    esr = hcan1.Instance->ESR;
-    shellPrint(shell, "CAN1 started, ESR=0x%08lX\r\n", (unsigned long)esr);
-    shellPrint(shell, "TEC=%lu REC=%lu LEC=%lu BOFF=%lu\r\n",
-               (unsigned long)((esr >> 16) & 0xFFU),
-               (unsigned long)((esr >> 24) & 0xFFU),
-               (unsigned long)((esr >> 4) & 0x07U),
-               (unsigned long)((esr >> 2) & 0x01U));
     emm42_motor_get_tx_stats(&tx_stats);
     shellPrint(shell,
                "TXQ: used=%u high=%u full=%lu add_fail=%lu isr=%lu pump=%lu\r\n",
@@ -863,6 +880,7 @@ static int Shell_BenchMotor(Shell *shell, int argc, char **argv)
 }
 
 // 发送广播 FF 66，触发所有已用 sync=1 预置速度/位置的电机（台架单轮同步测试用）。
+// 双 CAN：id=0 时 CAN1/CAN2 各发一次广播；id=1..4 时按该 ID 所在总线单独发。
 static int Shell_BenchTrigger(Shell *shell, int argc, char **argv)
 {
     static const uint8_t trigger_cmd[3] = {0xFFU, 0x66U, EMM42_CHECKSUM_BYTE};
@@ -882,12 +900,12 @@ static int Shell_BenchTrigger(Shell *shell, int argc, char **argv)
     }
     if (id == 0)
     {
-        motor = Board_Motor_GetPosition(BOARD_MOTOR_FL);
+        rc = Board_Motor_BroadcastSyncTrigger();
+        shellPrint(shell, "bench trigger: %s (broadcast CAN1+CAN2)\r\n",
+                   (rc == 0) ? "sent" : "send failed");
+        return rc;
     }
-    else
-    {
-        motor = Shell_MotorFind(id);
-    }
+    motor = Shell_MotorFind(id);
     if (motor == NULL)
     {
         shellPrint(shell, "bench trigger: motor not registered\r\n");
@@ -1044,7 +1062,7 @@ SHELL_EXPORT_CMD(
     motor, Shell_CmdMotor, Emm42 motor test commands);
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
-    can, Shell_CmdCan, show CAN1 bus status);
+    can, Shell_CmdCan, show CAN1/CAN2 bus status);
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     imu, Shell_CmdImu, HWT101 live/parser test commands);

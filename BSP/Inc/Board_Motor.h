@@ -21,6 +21,10 @@ emm42_motor_t *Board_Motor_Find(uint8_t id);
 emm42_motor_t *Board_Motor_GetPosition(Board_Motor_Pos_t pos);
 int Board_Motor_Register(uint8_t id);
 uint8_t Board_Motor_Count(void);
+// 轮位/ID 对应的 CAN 总线号（1=CAN1, 2=CAN2, 0=未映射）；映射见 Board_Config.h。
+uint8_t Board_Motor_CanForId(uint8_t id);
+// 向每条已注册电机所在总线各发一次广播 FF 66 同步触发（双 CAN 用）。
+int Board_Motor_BroadcastSyncTrigger(void);
 
 // 四轮同步/使能接口：轮速顺序 FL, FR, RL, RR（与 EKF 一致），单位是轮子 rpm，
 // 正数 = 车前进时该轮方向；内部按 BOARD_WHEEL_SIGN_* 换算成电机原始方向。

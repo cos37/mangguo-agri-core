@@ -36,7 +36,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | LC307 光流 | PD8(TX3)/PD9(RX3)，USART3，底板 CN10；19200 8N1，`Board_Flow` 任务自动监听/配置 |
 | 扩展串口 | PD8/PD9=USART3（LC307）、PA0/PA1=UART4、PC6/PC7=USART6（留给 K230/其他） |
 | CAN1 | PD1(TX)/PD0(RX)，经底板 U10 → CN3 |
-| CAN2 | PB13(TX)/PB12(RX)，经底板 U11 → CN4（未启动） |
+| CAN2 | PB13(TX)/PB12(RX)，经底板 U11 → CN4；**2026-12-30 起启用**，右前 ID2/右后 ID3 |
 | 舵机 | PE9/PE11/PE13/PE14 = TIM1 CH1~CH4（底板 J1~J4） |
 | 按键/LED | PC0/PC1/PC2 = KEY1~KEY3（上拉、低有效）；PC13 = LED2（高 = 亮） |
 | 12V 低边开关 | PE1/PE0/PB8/PB9 = CN5/CN6/CN7/CN8（高 = 通，上电默认关） |
@@ -61,17 +61,17 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Perf.c` + `BSP/Inc/Board_Perf.h`：DWT CYCCNT（168 MHz）作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 用它算各任务 CPU%。
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
-- `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1 状态）、`imu`（HWT101 实时/离线解析）、`bench`（电机/传感器自动测试）。
+- `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1/CAN2 状态）、`imu`（HWT101 实时/离线解析）、`bench`（电机/传感器自动测试）。
 - `BSP/Src/Board_ShellFlow.c`：`flow status/test/init/decode`（LC307 光流快照、实时帧、离线解析）。
 - `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
-- `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。
+- `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。双 CAN 映射：FL/RL 在 CAN1，FR/RR 在 CAN2（`Board_Config.h` 的 `BOARD_MOTOR_CAN_*`）。
 - `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h` 实现 50 Hz 定位任务（prio 4、1024 字栈）。每轮先读位置与 fresh 标志，再发下一拍查询，发布 EKF 和纯里程计快照。
 - `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
-- `BSP/Src/Board_Can.c`：CAN1 的 pass-all FIFO0 过滤器、启动和 HAL RX 回调转发（ISR 只入队）。
-- `BSP/Src/App.c`：启动 CAN1、`Board_Motor_Init()` 注册 4 个电机；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈）、`Board_Control_Init()` 创建 `ctrl` 任务（prio 5、768 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/Board_Can.c`：CAN1/CAN2 双总线的 pass-all FIFO0 过滤器（bank0/bank14）、启动、CAN2 的 RX0/TX 中断向量和 HAL RX/TX 回调转发（ISR 只入队）。两条总线共用 Emm42 的 128 帧 TX 队列，帧内带 `hcan`；队列按 FIFO 泵送。
+- `BSP/Src/App.c`：先启动 CAN1 再启动 CAN2，`Board_Motor_Init()` 按左右映射注册 4 个电机（FL/RL→CAN1，FR/RR→CAN2）；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈）、`Board_Control_Init()` 创建 `ctrl` 任务（prio 5、768 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
@@ -151,7 +151,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 | 命令 | 作用 |
 | --- | --- |
-| `motor init <id>` | 在 CAN1 上注册一个 Emm42（id 1..255），最多 4 个 |
+| `motor init <id>` | 按 ID 所在总线注册一个 Emm42（id 1..4；FL1/RL4→CAN1，FR2/RR3→CAN2），最多 4 个 |
 | `motor list` | 列出已注册电机 |
 | `motor status <id>` | 打印快照：使能/位置/转速/状态/电压/电流/编码器/版本/错误计数 |
 | `motor enable <id> <0\|1>` | 使能/释放 |
@@ -161,7 +161,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | `motor home <id> <0-3>` / `aborthome <id>` / `cal <id>` / `release <id>` | 回零 / 退出回零 / 编码器校准 / 解除堵转保护 |
 | `motor query <id>` | 连发 8 条读取命令，等 50ms 后打印快照 |
 | `motor raw <id> <hex...>` | 发原始命令（含功能码与校验字节，不含地址） |
-| `can` | 打印 CAN1 启动状态、ESR、TEC/REC/LEC/BOFF |
+| `can` | 打印 CAN1/CAN2 启动状态、各自 ESR、TEC/REC/LEC/BOFF，以及共享 TXQ 统计 |
 | `imu test` | 用已知帧（+90°、+1000dps）自测解析器 |
 | `imu decode <22 hex>` | 喂一帧原始数据（22 个连续十六进制字符）并打印解析结果 |
 | `imu status` | 打印 HWT101 实时快照：yaw/omega、帧数、校验错误、数据年龄 |
@@ -222,22 +222,26 @@ motor query 1
   手册/配置表/官方 F4 例程见 `资料/光流计/WHEELTEC LC307光流模块附送资料`；协议和接线见
   [Docs/OpticalFlow_LC307.md](../Docs/OpticalFlow_LC307.md)。应用层 `Board_Flow` 绑定
   USART3（CN10，19200）并自动监听/配置；离线 `flow decode` 已验证，实机待接线验证。
-- 工程启动时 `App_Init()` 创建 `App_CanRxTask`、注册 `emm42_motor_set_rx_notify()` 并调用
-  `Board_Can1_Start()`：CAN1 配置为 1Mbps（沿用旧驱动代码），pass-all 过滤器放 FIFO0，
-  并打开 CAN1_RX0 中断。`HAL_CAN_RxFifo0MsgPendingCallback` 只调用
-  `emm42_motor_can_rx_isr()` 入队；`App_CanRxTask` 收到任务通知后调用
-  `emm42_motor_process_rx()` 解析状态。其它任务用 `emm42_motor_get_snapshot()` 取副本。
-  **发送侧**：Emm42 驱动用 32 帧 TX 队列，命令入队后立即 kick；`Board_Can1_Start()` 额外
-  打开 `CAN1_TX_IRQn` 和 `CAN_IT_TX_MAILBOX_EMPTY`，`HAL_CAN_TxMailbox0/1/2CompleteCallback`
-  调用 `emm42_motor_tx_isr()` 继续泵队列；队列空时 ISR 只返回，下一次入队重新 kick，
-  避免“队列空后 TX 中断到来就再也不发”的死锁（`CAN1_TX_IRQHandler` 在 `Board_Can.c`）。
-  `Board_Motor_Init()` 启动后注册 4 个电机：FL=1、FR=2、RR=3、RL=4（ID 宏在
-  `Board_Config.h`）；Shell `motor` 与 `Board_Localization` 共用这些实例。若改接线/ID，
-  修改 `BOARD_MOTOR_ID_*`，并同步 `Board_Motor` 的轮位映射。
-- CAN1 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能（旧驱动一致）；
-  新板引脚为 **PD0(RX)/PD1(TX)**（旧配置的 PA12 已删除）。CAN2 为 PB12/PB13，保持
-  `.ioc` 配置但未启动。
-- `.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
+- 工程启动时 `App_Init()` 创建 `App_CanRxTask`、注册 `emm42_motor_set_rx_notify()`，然后
+  先 `Board_Can1_Start()` 再 `Board_Can2_Start()`（CAN2 过滤器寄存器挂在 CAN1 上，必须先启 CAN1）。
+  CAN1/CAN2 都配置为 1Mbps、pass-all 过滤器放 FIFO0，各自打开 RX0/TX 中断（优先级 6）。
+  `HAL_CAN_RxFifo0MsgPendingCallback` 把 `hcan` 传给 `emm42_motor_can_rx_isr()` 入队；
+  `App_CanRxTask` 收到任务通知后调用 `emm42_motor_process_rx()`，驱动按 `(hcan,address)`
+  找到对应电机。其它任务用 `emm42_motor_get_snapshot()` 取副本。
+  **发送侧**：Emm42 驱动用 128 帧 TX 队列，帧内带 `hcan`，命令入队后立即 kick；两条总线共用
+  该队列；`HAL_CAN_TxMailbox0/1/2CompleteCallback` 调用 `emm42_motor_tx_isr()` 继续泵队列。
+  队列空时 ISR 只返回，下一次入队重新 kick，避免死锁。`CAN1_TX_IRQHandler`、`CAN2_RX0_IRQHandler`、
+  `CAN2_TX_IRQHandler` 在 `Board_Can.c`（`CAN1_RX0_IRQHandler` 仍在 `Core/Src/stm32f4xx_it.c`）。
+  `Board_Motor_Init()` 启动后注册 4 个电机：FL=1、FR=2、RR=3、RL=4；映射见
+  `Board_Config.h` 的 `BOARD_MOTOR_CAN_*`（**FL/RL→CAN1，FR/RR→CAN2**），Shell `motor` 与
+  `Board_Localization` 共用这些实例。`Board_Motor_SetWheelRpmSync()` 触发时在 CAN1/CAN2 各发一次
+  广播 `FF 66`，并保留单独 addressed ID1（之前单 CAN 广播曾漏 ID1）。若改接线/ID，修改
+  `BOARD_MOTOR_ID_*` 与 `BOARD_MOTOR_CAN_*`，并同步 `Board_Motor_CanForId()`。
+- CAN1/CAN2 参数：Prescaler=3、BS1=10TQ、BS2=3TQ，ABOM/NART 使能，1Mbps；引脚
+  **CAN1=PD0(RX)/PD1(TX)（CN3）**、**CAN2=PB12(RX)/PB13(TX)（CN4）**。每条总线两端各 120Ω
+  （总线间不要互相并联终端）。`.ioc` 已设置 CAN2 为 1Mbps；**不要**在 `.ioc` 里启用 CAN2_RX0/TX
+  NVIC 生成到 `stm32f4xx_it.c`，否则会与 `Board_Can.c` 的向量重复；CAN2 的 NVIC 由 `Board_Can2_Start()`
+  打开。`.ioc` 中已启用 CAN1_RX0_IRQn（优先级 6）；`Makefile.extra` 已把
   `Drivers/Emm42/src`、`Drivers/HWT101/src`、`Drivers/LC307/src`、`Model/KF/src` 加入构建。
 - **50 Hz 定位**。每 20 ms 收上一批位置应答，四轮齐时用位置差和实际间隔算轮速。
   随后发 4 个位置查询（`0x36`），每 10 个更新周期追加 4 个电流查询（`0x27`）。
@@ -331,10 +335,13 @@ exit
      找不到 `SHELL_EXPORT_CMD` 命令。
 6. `Makefile`
    - 保留 `OPT = -O2` 和 `include Makefile.extra`。`Makefile.extra` 负责工程内 `OpenLib`/BSP/`Drivers` 用户驱动源文件列表。
-7. CAN1
-   - 保持 `.ioc` 中 CAN1 1Mbps、ABOM/NART 使能、CAN1_RX0 NVIC 使能；引脚必须是 **PD0(RX)/PD1(TX)**，
-     不要回到 PA12。重新生成后确认 `Core/Src/can.c` 的 CAN1 GPIO 是 `GPIOD, GPIO_PIN_0|GPIO_PIN_1`，
-     且 `Core/Src/stm32f4xx_it.c` 里的 `CAN1_RX0_IRQHandler` 调用了 `HAL_CAN_IRQHandler(&hcan1)`。
+7. CAN1 / CAN2
+   - 保持 `.ioc` 中 CAN1/CAN2 都 1Mbps、ABOM/NART 使能、CAN1_RX0 NVIC 使能；引脚必须是
+     **CAN1=PD0(RX)/PD1(TX)**、**CAN2=PB12(RX)/PB13(TX)**，不要回到 PA12。
+     重新生成后确认 `Core/Src/can.c` 的 CAN1 GPIO 是 `GPIOD, GPIO_PIN_0|GPIO_PIN_1`、
+     CAN2 GPIO 是 `GPIOB, GPIO_PIN_12|GPIO_PIN_13`，且两路的 Prescaler/BS1/BS2 都是 3/10TQ/3TQ；
+     `Core/Src/stm32f4xx_it.c` 里的 `CAN1_RX0_IRQHandler` 调用了 `HAL_CAN_IRQHandler(&hcan1)`。
+     CAN2 的 RX0/TX 向量由 `Board_Can.c` 提供，**不要**让 CubeMX 再生成一份。
 8. SPI1 / LCD
    - 不要把 PA5/PA7 改回 `Full_Duplex_Master`，否则 SPI1 会回到 2-line 并产生 OVR 抖动。
    - 保持 PC4=LCD_DC、PC5=LCD_RST、PA6=LCD_BL、PA4=LCD_CS，`Core/Inc/main.h` 应生成
@@ -350,7 +357,7 @@ exit
 当前通过远程 CMSIS-DAP v2（Horco，COM8 UART）已能烧录并查看 Shell；电机和光流尚未接。
 建议按顺序验证：
 
-1. 上电看串口是否输出 `CAN1 start OK` 和 FatFs 挂载信息，输入 `help` / `sdinfo`；
+1. 上电看串口是否输出 `CAN1 start OK, CAN2 start OK` 和 FatFs 挂载信息，输入 `help` / `sdinfo`；
 2. 电机：上电已自动注册 FL1/FR2/RR3/RL4；先 `ekf stop`（让出周期查询），再
    `motor enable <id> 1`、`motor speed <id> 100` 看是否转动，`motor query <id>` 检查电压/电流/位置回传；
    `can` 看 TEC/REC 是否正常；单轮方向可用 `bench motor <id> 60 1000`；
@@ -362,5 +369,6 @@ exit
 6. 看屏幕是否出现 Mangguo UI（PA6 背光应被 `Board_Lcd_SetBacklight(1)` 拉高；PC4/PC5 接 DC/RST）；
 7. 如果屏有花屏/颜色不对：确认 42MHz 是否稳定（可将 SPI1 Prescaler 改为 /4）、确认面板是否为 ST7735S
    以及 PC4/PC5/PA6 是否与原理图一致；
-8. CAN1 实车联调前先确认总线引脚是 PD1(TX)/PD0(RX)，再用 `can` 看 TEC/REC 是否正常；
+8. 双 CAN 实车联调前确认 CAN1（PD1/PD0→CN3）接 ID1/ID4、CAN2（PB13/PB12→CN4）接 ID2/ID3，
+   每条总线两端各 120Ω，再用 `can` 分别看两路 TEC/REC 是否正常；
 9. 需要看 FreeRTOS 栈用量时，可在 Shell/调试器里加 high-water-mark 打印。

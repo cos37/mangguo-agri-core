@@ -40,12 +40,14 @@ void App_Init(void)
                          APP_CANRX_TASK_PRIO, &s_can_rx_task);
     configASSERT(result == pdPASS);
 
-    // CAN1 1Mbps，Emm42 总线；任务启动前收到的帧留在库的 RX 队列，
-    // 由 App_CanRxTask 启动时排空。
+    // 双 CAN 1Mbps，Emm42 总线；任务启动前收到的帧留在库的 RX 队列，
+    // 由 App_CanRxTask 启动时排空。CAN2 必须在 CAN1 之后启动。
     emm42_motor_set_rx_notify(App_CanRxNotify, NULL);
     (void)Board_Can1_Start();
+    (void)Board_Can2_Start();
 
-    // 四轮 Emm42 共享实例：FL=1, FR=2, RR=3, RL=4；EKF 和 Shell 台架共用。
+    // 四轮 Emm42 共享实例：FL=1/RL=4 在 CAN1，FR=2/RR=3 在 CAN2；
+    // EKF 和 Shell 台架共用。映射见 Board_Config.h。
     Board_Motor_Init();
 
     // The panel now shows only the static fat-fish logo on the healthy half;
@@ -117,8 +119,9 @@ static void App_ShellTask(void *arg)
     Board_Console_Init();
     Board_Shell_Init();
     shell = Board_Shell_Get();
-    shellPrint(shell, "\r\nMangguo: CAN1 start %s\r\n",
-               Board_Can1_IsStarted() ? "OK" : "FAIL");
+    shellPrint(shell, "\r\nMangguo: CAN1 start %s, CAN2 start %s\r\n",
+               Board_Can1_IsStarted() ? "OK" : "FAIL",
+               Board_Can2_IsStarted() ? "OK" : "FAIL");
 
     // Mount at startup; sdmount can retry after a hot insertion.
     res = Board_Storage_Mount();

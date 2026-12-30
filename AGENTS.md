@@ -64,7 +64,26 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 - 防抢跑：起跑命令前越线警告，抢跑两次判负。
 - 其他：光照/噪声/电磁干扰需能承受；机器人任何部位不能超出围栏。
 
-## 4. 当前进度（2026-12-29）
+## 4. 当前进度（2026-12-30）
+
+> **2026-12-30 最新：双 CAN 已实现并编译，等待改线/烧录实测**。完整记录见
+> [Docs/Handoff_2026-12-29.md 第 11 节](Docs/Handoff_2026-12-29.md)。
+> - 地线重新处理后复测（仍单 CAN1）：**没有改善**。EKF 单独 10s `updates=527 missed=0
+>   fresh=0F`，但 `CAN1 TEC=105`；零速 `control hold` 仍 RL4 7/8 丢（`fresh=0B`），
+>   `missed` +397，`lost_ms` 最大 160，TEC 回 1（净计数，成功帧抵消）。
+> - 手册核对：`ZDT_CAN` 无独立信号地；同步触发 `00 FF 66 6B` 广播；广播只有 ID1 回复；
+>   `Response` 只是应用层 ACK。代码触发现有“两路广播 + addressed ID1”，比手册多一帧。
+> - **双 CAN 已落地（用户确认左/右分）**：CAN1=FL(ID1)+RL(ID4)→CN3，CAN2=FR(ID2)+RR(ID3)→CN4；
+>   两路 1Mbps，过滤器 bank0/bank14，CAN2 RX0/TX 向量在 `Board_Can.c`；`Board_Motor` 按
+>   `BOARD_MOTOR_CAN_*` 分总线；同步触发两路广播 + ID1；`can` 分别打印两路 TEC/ESR。
+> - 构建：`text 127344 / data 41100 / bss 51960`，无 warning；`Test/control_trace`、
+>   `Model/KF`、`Model/Lqr` 主机测试全过；**未烧录/未实车**（用户断电改线）。
+> - 接线注意：每条总线两端各 120Ω，CAN1/CAN2 不要互相并联终端；两侧功率地星形单点；
+>   不要在 `.ioc` 勾选 CAN2_RX0/TX NVIC，避免和 BSP 向量重复。
+> - 上电后顺序：`can`（两路 TEC0）→ `ekf start` 10s → `can`/`ekf status` → `control hold 10000`
+>   → `control trace` → `can`；确认 RL4/TEC 是否改善，再跑 0.3m/s 1×300 / 1×1m / 5×1m。
+> - 用户约束不变：最终 0.5m/s 不降、当前临时 0.3m/s、PD+FF 默认、ID1/ID2 反馈关闭、
+>   EKF 精度优先、`control test`/`move` 120s。
 
 > **99d516b 之后的诊断版，已编译和离线验证，未上车**。见 [定位文档第 4 节](Docs/Localization.md)。
 > - 方波第 4 段报 EKF 有两类可复现的路径。起步或停车后的预检只缺一拍就会返回 -2，尚未启动该段。
@@ -396,7 +415,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   （`OPT = -O2` 与 `include Makefile.extra` 未变）。
 - 构建：`mingw32-make -j8` 构建通过，**无 warning / error**；产物
   `build/Mangguo.{elf,hex,bin}`；`arm-none-eabi-size`（停用 LVGL + 大肥鱼 logo + 日志后）：
-  **text 126668、data 41100、bss 51960**（诊断版 + 120s 超时；LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
+  **text 127344、data 41100、bss 51960**（2026-12-30 双 CAN；诊断版为 126668；LVGL 移除前为 270944 / 41240 / 54488；83988 含 orient 测试）。
   `nm` 已无 `lv_*`/`Board_Lvgl` 符号；上板实测 `heap` 空闲 **7784 B**（2026-12-27，
   默认 `ekf` off、无电机；加 `ekf` 前约 12KB）。
 - **CPU 测量工具**：FreeRTOS `configGENERATE_RUN_TIME_STATS=1`、`configUSE_TRACE_FACILITY=1`
@@ -431,7 +450,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | 路径 | 作用 |
 | --- | --- |
 | [Core/](Core/) | CubeMX 生成：时钟、GPIO、CAN、SDIO、SPI、USART、TIM、中断；手工修改点见 README，注释用 ASCII |
-| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 6, 512 字；当前 50Hz 长测配置)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
+| [BSP/Src/App.c](BSP/Src/App.c) | 创建 `canrx`(prio 6, 512 字；当前 50Hz 长测配置)、`logo`(prio 2, 1024 字，画完退出)、`flow`(prio 2, 1024 字)、`imu`(prio 2, 512 字)、`ekf`(prio 4, 1024 字)、`ctrl`(prio 5, 768 字)、`shell`(prio 3, 2048 字)、`log`(prio 1, 2048 字) 任务；启动 CAN1/CAN2、`Board_Motor_Init()`、`Board_Flow_Init()`、`Board_Imu_Init()`、`Board_Localization_Init()`、`Board_Control_Init()`；**不再创建 `lvgl` 任务** |
 | [BSP/Src/Board_Sd.c](BSP/Src/Board_Sd.c) | SDIO 卡检测/初始化、512 B 乒乓；`HAL_SD_ReadBlocks_DMA/WriteBlocks_DMA`（4-bit 24MHz，PFCTRL + 4-beat）读写、FatFs `disk_*`；单块 DMA，多块未启用 |
 | [BSP/Src/Board_Storage.c](BSP/Src/Board_Storage.c) | FatFs 挂载/容量查询 |
 | [BSP/Src/Board_Log.c](BSP/Src/Board_Log.c) / [Board_Log.h](BSP/Inc/Board_Log.h) | 日志子系统：32 KB 环形缓冲、4 KB 批量、4 MB 分段 `LOGxxxx.BIN`、trace 记录头、低优先级 `log` 任务；API `Board_Log_Write*`/`FlushWait`/`ReadFile` |
@@ -440,8 +459,8 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_Flow.c](BSP/Src/Board_Flow.c) / [Board_Flow.h](BSP/Inc/Board_Flow.h) | LC307 光流绑定 USART3（PD8/PD9，CN10，19200）；RX ISR→StreamBuffer，`flow` 任务监听/配置/解析/快照；`USART3_IRQHandler` 在此 |
 | [BSP/Src/Board_Imu.c](BSP/Src/Board_Imu.c) / [Board_Imu.h](BSP/Inc/Board_Imu.h) | HWT101 绑定 USART2（PA2/PA3，U14，115200）；RX ISR→StreamBuffer，`imu` 任务解析/快照；`USART2_IRQHandler` 在此 |
 | [BSP/Src/Board_ShellFlow.c](BSP/Src/Board_ShellFlow.c) | `flow status/test [ms]/init/decode <28 hex>` 台架命令 |
-| [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
-| [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；EKF 与 Shell 台架共用 |
+| [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`（CAN1+CAN2）/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
+| [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；双 CAN 映射 FL/RL→CAN1、FR/RR→CAN2；EKF 与 Shell 台架共用；同步触发两路广播 + ID1 |
 | [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 50 Hz `ekf` 任务，四轮位置异步查询，约 5 Hz 电流，HWT101 和六状态 EKF。快照含位置 fresh 及查询失败掩码 |
 | [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
 | [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
@@ -452,7 +471,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_ShellLcdTest.c](BSP/Src/Board_ShellLcdTest.c) | `lcdtest` 命令：全屏纯色/彩条/棋盘格、SPI1 分频 2/4/8/16、面板 re-init；`logo [left|right|both]` 重画大肥鱼；配合 `Board_Lcd` 诊断函数；不再依赖 LVGL |
 | [BSP/Src/Board_Console.c](BSP/Src/Board_Console.c) | USART1 115200；RX 中断 + StreamBuffer，TX DMA |
 | [BSP/Src/Board_Shell.c](BSP/Src/Board_Shell.c)、[Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | LetterShell 命令：sdinfo/sdmount/sdtest/ls/cd/heap；motor/can/imu 台架测试 |
-| [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1 1 Mbps pass-all FIFO0、启动、HAL RX 回调转给 Emm42 |
+| [BSP/Src/Board_Can.c](BSP/Src/Board_Can.c) | CAN1/CAN2 1 Mbps、FIFO0 pass-all（bank0/bank14）、启动、CAN2 RX0/TX 向量、HAL RX/TX 回调转给 Emm42 |
 | [Drivers/Emm42](Drivers/Emm42/README.md) | Emm42 V5.0 CAN 驱动库，ISR 入队、任务解析、快照读取 |
 | [Drivers/HWT101](Drivers/HWT101/README.md) | HWT101 单轴陀螺仪字节流解析；**接 USART2(PA2/PA3，U14)，已由 `Board_Imu` 绑定** |
 | [Docs/BenchTest.md](Docs/BenchTest.md) | 电机/传感器台架测试步骤、预期输出、结果记录表（HWT101/LC307/bench） |
@@ -635,9 +654,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 8. 下一步（按顺序）
 
-当前优先复测 0.3 m/s 方波。先核对 DAP 和串口身份，清场，按 [定位文档第 4 节](Docs/Localization.md)
-从 1×300 mm 开始。若失败，区分 START、PREFLIGHT 和 RUN，核对 fresh、qfail、lost_ms、TEC。
-通过后再做 1×1 m、5×1 m 并尺量偏差。随后排查 0.5 m/s 的 TEC，最后推进双 CAN 和 100 Hz。
+当前优先：**双 CAN 改线后烧录并复测**。确认 CAN1 只留 ID1/ID4、CAN2 接 ID2/ID3、各总线两端
+120Ω 后，按“`can` 两路 TEC0 → EKF 10s → `can`/`ekf status` → `control hold 10000` →
+`control trace` → `can`”执行；确认 RL4/TEC 是否改善，再按 [定位文档第 4 节](Docs/Localization.md)
+从 0.3m/s 1×300 mm 开始，通过后 1×1 m、5×1 m 并尺量偏差，最后回到 0.5m/s 和 100Hz。
 
 其他阶段待办如下。
 
@@ -857,3 +877,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   DARE 默认 K，主机 9 场景×5 种子 `TEST PASS`；`Board_Control` 100Hz 任务 + `control`
   `status/stop/hold/move/vel`，启动四轮 ACK 预检；构建 `text 119376 / data 41096 / bss 47512`。
   实车闭环待 CAN 终端修复后验证；`control` 与 `bench move` 同样受四轮长帧 ACK 约束。
+- **2026-12-30（地线复测 + 双 CAN 实现）**：地线重做后 EKF 单独仍 `TEC=105`、零速 hold 仍
+  RL4 7/8 丢（`fresh=0B`、`missed+397`、`lost_ms≤160`），无改善。手册确认 ZDT_CAN 无信号地、
+  同步触发为广播 `00 FF 66 6B`（只有 ID1 回复）。用户确认左/右双 CAN 后：`Board_Config.h`
+  加 `BOARD_MOTOR_CAN_*`；`Board_Can` 支持 CAN2（bank14、RX0/TX 向量、两路 NVIC）；
+  `Core/Src/can.c` + `.ioc` CAN2 改 1Mbps/ABOM/NART；`Board_Motor` 按 ID 选总线、两路广播触发；
+  `can` 打印两路、`bench trigger 0` 两路广播。构建 `text 127344 / data 41100 / bss 51960`
+  无 warning；`Test/control_trace`、`Model/KF`、`Model/Lqr` 全过；**待改线后烧录实测**。

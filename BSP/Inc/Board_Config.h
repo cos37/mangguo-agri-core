@@ -66,6 +66,15 @@
 #define BOARD_MOTOR_ID_FR       2U
 #define BOARD_MOTOR_ID_RR       3U
 #define BOARD_MOTOR_ID_RL       4U
+// 2026-12-30 双 CAN 拓扑（用户确认左/右分）：
+//   CAN1 = 左前 FL(ID1) + 左后 RL(ID4)，接底板 CN3（PD0/PD1）；
+//   CAN2 = 右前 FR(ID2) + 右后 RR(ID3)，接底板 CN4（PB12/PB13）。
+// 每条总线独立 1Mbps、两端各 120Ω；两侧的电机电源/地仍按星形单点共地。
+// 若以后左右对调，只改这四个宏；Board_Motor_CanForId() 会据此选 hcan1/hcan2。
+#define BOARD_MOTOR_CAN_FL      1U
+#define BOARD_MOTOR_CAN_FR      2U
+#define BOARD_MOTOR_CAN_RR      2U
+#define BOARD_MOTOR_CAN_RL      1U
 #define BOARD_TRACK_WIDTH_M     0.20912f   // 左右轮心距：20.912 cm
 #define BOARD_WHEELBASE_M       0.1214f    // 前后轮心距：12.14 cm
 #define BOARD_WHEEL_DIAMETER_M  0.077f     // 麦轮直径：7.7 cm

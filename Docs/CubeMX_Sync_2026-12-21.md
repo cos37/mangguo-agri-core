@@ -169,4 +169,23 @@ exit
 
 ---
 
+## 9. 2026-12-30 双 CAN 补充（CAN2 启用）
+
+- 用户确认双 CAN 拓扑：**CAN1=FL(ID1)+RL(ID4)→CN3；CAN2=FR(ID2)+RR(ID3)→CN4**。
+- `.ioc` 原来只保留了 CAN2 引脚，位时序是默认值（`CAN2.CalculateBaudRate=875000`，
+  Prescaler=16、BS1=1TQ、BS2=1TQ、ABOM/NART 关闭）。已改为与 CAN1 一致的 **1Mbps**
+  （Prescaler=3、BS1=10TQ、BS2=3TQ、ABOM/NART=ENABLE），`Core/Src/can.c` 的 `MX_CAN2_Init()`
+  同步为这些值。
+- 过滤器：CAN1 bank0、CAN2 bank14，`CAN2SB=14`；由 `Board_Can2_Start()` 配置。
+- CAN2 的 RX0/TX 中断向量（`CAN2_RX0_IRQHandler`、`CAN2_TX_IRQHandler`）放在 `Board_Can.c`，
+  `HAL_CAN_MspInit` 只初始化 PB12/PB13；**不要**在 `.ioc` 中再勾选 CAN2_RX0/TX NVIC，
+  否则 CubeMX 会在 `stm32f4xx_it.c` 生成重复向量。`Board_Can2_Start()` 负责打开 NVIC。
+- 共享 Emm42 128 帧 TX 队列（帧内带 `hcan`）；`Board_Motor_SetWheelRpmSync()` 在两条总线
+  各发一次广播 `FF 66`，并保留单独 addressed ID1（单 CAN 时广播曾漏 ID1）。
+- 构建：`text 127344 / data 41100 / bss 51960`，无 warning；`nm` 确认 `CAN2_RX0_IRQHandler`、
+  `CAN2_TX_IRQHandler`、`Board_Can2_Start` 已链接。主机测试 `Test/control_trace`、`Model/KF`、
+  `Model/Lqr` 全过。**尚未接 CAN2 实车验证**。
+
+---
+
 *相关文档：[HardwarePinout.md](HardwarePinout.md)、[../BSP/README.md](../BSP/README.md)、[../AGENTS.md](../AGENTS.md)。*

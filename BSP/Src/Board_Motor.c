@@ -58,8 +58,27 @@ emm42_motor_t *Board_Motor_GetPosition(Board_Motor_Pos_t pos)
     return Board_Motor_Find(s_pos_id[pos]);
 }
 
+uint8_t Board_Motor_CanForId(uint8_t id)
+{
+    switch (id)
+    {
+    case BOARD_MOTOR_ID_FL:
+        return BOARD_MOTOR_CAN_FL;
+    case BOARD_MOTOR_ID_FR:
+        return BOARD_MOTOR_CAN_FR;
+    case BOARD_MOTOR_ID_RR:
+        return BOARD_MOTOR_CAN_RR;
+    case BOARD_MOTOR_ID_RL:
+        return BOARD_MOTOR_CAN_RL;
+    default:
+        return 0U;
+    }
+}
+
 int Board_Motor_Register(uint8_t id)
 {
+    CAN_HandleTypeDef *hcan;
+    uint8_t bus;
     uint32_t i;
 
     if (id == 0U)
@@ -70,10 +89,16 @@ int Board_Motor_Register(uint8_t id)
     {
         return 0;
     }
-    if (Board_Can1_IsStarted() == 0U)
+    bus = Board_Motor_CanForId(id);
+    if (bus == 0U)
     {
         return -1;
     }
+    if (Board_Can_IsStarted(bus) == 0U)
+    {
+        return -1;
+    }
+    hcan = (bus == 2U) ? &hcan2 : &hcan1;
     for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
     {
         if (s_slots[i].used == 0U)
@@ -86,7 +111,7 @@ int Board_Motor_Register(uint8_t id)
         return -1;
     }
     memset(&s_slots[i].motor, 0, sizeof(s_slots[i].motor));
-    if (emm42_motor_init(&s_slots[i].motor, &hcan1, id) != 0)
+    if (emm42_motor_init(&s_slots[i].motor, hcan, id) != 0)
     {
         return -1;
     }
@@ -129,6 +154,9 @@ static const float s_sync_sign[BOARD_MOTOR_COUNT] =
 {
     BOARD_WHEEL_SIGN_FL, BOARD_WHEEL_SIGN_FR, BOARD_WHEEL_SIGN_RL, BOARD_WHEEL_SIGN_RR
 };
+
+// 同步触发数据：地址 00 + FF 66 + 校验（手册 6.5：广播触发所有已收到 sync=1 的电机）。
+static const uint8_t s_sync_trigger_cmd[3] = {0xFFU, 0x66U, EMM42_CHECKSUM_BYTE};
 
 static uint8_t Board_Motor_AckOptional(const emm42_motor_t *motor)
 {
@@ -220,6 +248,56 @@ int Board_Motor_EnableAll(uint8_t enable, uint8_t wait_ack)
     return rc;
 }
 
+int Board_Motor_BroadcastSyncTrigger(void)
+{
+    emm42_motor_t *can1_motor = NULL;
+    emm42_motor_t *can2_motor = NULL;
+    uint32_t i;
+    int rc = 0;
+
+    // 每条总线各选一个已注册电机作为发送句柄：EXT ID 的地址字段为 0（广播），
+    // 低 8 位为 00；实际帧由该电机所在的 hcan 发出。双 CAN 下必须两条总线都发，
+    // 否则只会在一条总线上触发。
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
+    {
+        emm42_motor_t *motor = Board_Motor_GetPosition(s_sync_pos[i]);
+
+        if (motor == NULL)
+        {
+            continue;
+        }
+        if ((motor->hcan == &hcan1) && (can1_motor == NULL))
+        {
+            can1_motor = motor;
+        }
+        else if ((motor->hcan == &hcan2) && (can2_motor == NULL))
+        {
+            can2_motor = motor;
+        }
+    }
+    if ((can1_motor == NULL) && (can2_motor == NULL))
+    {
+        return -1;
+    }
+    if (can1_motor != NULL)
+    {
+        if (emm42_motor_send_raw(can1_motor, 0x00U, s_sync_trigger_cmd,
+                                  (uint8_t)sizeof(s_sync_trigger_cmd)) != 0)
+        {
+            rc = -1;
+        }
+    }
+    if (can2_motor != NULL)
+    {
+        if (emm42_motor_send_raw(can2_motor, 0x00U, s_sync_trigger_cmd,
+                                  (uint8_t)sizeof(s_sync_trigger_cmd)) != 0)
+        {
+            rc = -1;
+        }
+    }
+    return rc;
+}
+
 int Board_Motor_SetWheelRpmStream(const float wheel_rpm[4], uint8_t acc)
 {
     uint32_t i;
@@ -303,7 +381,7 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
 
     // 逐轮下发 sync=1 的速度并等 ACK；单帧丢失/应答超时就重发该轮。
     // ID2 action ACK 缺失但命令会执行（实测），重发 3 次后放行；其余轮必须 02。
-    // 四轮都确认后逐轮 addressed FF 66 触发（广播曾漏 ID1）。
+    // 四轮都确认后每条总线各广播 FF 66 同步触发。
     for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
     {
         uint8_t ok = 0U;
@@ -335,18 +413,19 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
         }
     }
 
-    // 广播 FF 66 曾漏掉 ID1；改为广播 + 单独 addressed 给 ID1（FL），
-    // 减少每拍触发帧数（4→2），同时覆盖 ID1；ID2/3/4 由广播触发。
+    // 双 CAN：每条总线各广播一次 FF 66（CAN1：ID1/ID4；CAN2：ID2/ID3）。
+    // 另保留单独 addressed ID1：之前单 CAN 时广播曾漏 ID1，多一帧换取可靠起转；
+    // 若后续确认广播稳定，可去掉这帧以严格按手册只发广播。
+    if (Board_Motor_BroadcastSyncTrigger() != 0)
     {
-        static const uint8_t trigger_cmd[3] = {0xFFU, 0x66U, EMM42_CHECKSUM_BYTE};
-        if ((emm42_motor_send_raw(motors[0], 0x00U, trigger_cmd,
-                                  (uint8_t)sizeof(trigger_cmd)) != 0) ||
-            (emm42_motor_send_raw(motors[0], motors[0]->id, trigger_cmd,
-                                  (uint8_t)sizeof(trigger_cmd)) != 0))
-        {
-            (void)Board_Motor_StopAll();
-            return -1;
-        }
+        (void)Board_Motor_StopAll();
+        return -1;
+    }
+    if (emm42_motor_send_raw(motors[0], motors[0]->id, s_sync_trigger_cmd,
+                              (uint8_t)sizeof(s_sync_trigger_cmd)) != 0)
+    {
+        (void)Board_Motor_StopAll();
+        return -1;
     }
     return 0;
 }
