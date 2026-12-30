@@ -15,8 +15,9 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | SD/FAT | SDIO 4-bit 24MHz，**纯 DMA**（DMA2 Stream3/6，PFCTRL + 4-beat 突发），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
 | Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
-| 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，CAN1 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART3） |
+| 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，双 CAN 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART6） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
+| Shell 文件/编辑 | `BSP/Src/Board_ShellFs.c` + `BSP/Inc/Board_ShellFs.h`：`mkdir`/`touch`/`cat`(`read`)/`write`/`append`/`pwd` 与行编辑器 `edit`（固定 64 行 × 100 字节、无 malloc，`save` 时才写卡）；见 [Docs/ShellFs.md](../Docs/ShellFs.md) |
 | 定位 | `Model/KF` 提供 X 型麦轮里程计和 HWT101 6 状态 EKF。`Board_Localization` 以 50 Hz 异步查询四轮，光流未接入。见 [定位与中止诊断](../Docs/Localization.md) |
 | 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 任务（50Hz，prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；实车 0.1m/0.3m 直行横移全部 TARGET（误差 3~5mm）；**IMU yaw/omega 符号 -1**；见 [Docs/Lqr.md](../Docs/Lqr.md) |
 
@@ -33,8 +34,8 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | SD CD | PA15，上拉输入，插入时低电平 |
 | 调试串口 | PA9(TX)/PA10(RX)，USART1 |
 | HWT101 | PA2(TX)/PA3(RX)，USART2，115200 8N1；`Board_Imu` 已绑定（`imu` 任务） |
-| LC307 光流 | PD8(TX3)/PD9(RX3)，USART3，底板 CN10；19200 8N1，`Board_Flow` 任务自动监听/配置 |
-| 扩展串口 | PD8/PD9=USART3（LC307）、PA0/PA1=UART4、PC6/PC7=USART6（留给 K230/其他） |
+| LC307 光流 | PC6(TX6)/PC7(RX6)，USART6，底板 CN9；19200 8N1，`Board_Flow` 任务自动监听/配置；离地高度 6.164cm |
+| 扩展串口 | PA0/PA1=UART4、PD8/PD9=USART3（K230/其他预留）、USART6 现给 LC307 |
 | CAN1 | PD1(TX)/PD0(RX)，经底板 U10 → CN3 |
 | CAN2 | PB13(TX)/PB12(RX)，经底板 U11 → CN4；**2026-12-30 起启用**，右前 ID2/右后 ID3 |
 | 舵机 | PE9/PE11/PE13/PE14 = TIM1 CH1~CH4（底板 J1~J4） |
@@ -62,15 +63,16 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
 - `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1/CAN2 状态）、`imu`（HWT101 实时/离线解析）、`bench`（电机/传感器自动测试）。
+- `BSP/Src/Board_ShellFs.c` + `BSP/Inc/Board_ShellFs.h`：LetterShell 的 FatFs 文件命令（`mkdir/touch/cat/read/write/append/pwd`）和文本编辑器 `edit`；编辑器用固定 64 行 × 100 字节静态缓冲，不 malloc，只有 `save` 才写卡；未挂载/卡未就绪直接返回清晰错误。主机测试在 `Test/shell_fs/`，详见 [Docs/ShellFs.md](../Docs/ShellFs.md)。
 - `BSP/Src/Board_ShellFlow.c`：`flow status/test/init/decode`（LC307 光流快照、实时帧、离线解析）。
-- `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 USART3（PD8/PD9，CN10，19200），RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART3_IRQHandler` 定义在 `Board_Flow.c`。
+- `BSP/Src/Board_Flow.c` + `BSP/Inc/Board_Flow.h`：LC307 绑定 **USART6（PC6/PC7，CN9，19200）**，RX 中断只入 StreamBuffer，`flow` 任务解析/配置/发布快照；`USART6_IRQHandler` 定义在 `Board_Flow.c`。
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
 - `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。双 CAN 映射：FL/RL 在 CAN1，FR/RR 在 CAN2（`Board_Config.h` 的 `BOARD_MOTOR_CAN_*`）。
 - `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h` 实现 50 Hz 定位任务（prio 4、1024 字栈）。每轮先读位置与 fresh 标志，再发下一拍查询，发布 EKF 和纯里程计快照。
 - `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
-- `BSP/Src/Board_Can.c`：CAN1/CAN2 双总线的 pass-all FIFO0 过滤器（bank0/bank14）、启动、CAN2 的 RX0/TX 中断向量和 HAL RX/TX 回调转发（ISR 只入队）。两条总线共用 Emm42 的 128 帧 TX 队列，帧内带 `hcan`；队列按 FIFO 泵送。
+- `BSP/Src/Board_Can.c`：CAN1/CAN2 双总线的 pass-all FIFO0 过滤器（bank0/bank14）、启动、CAN2 的 RX0/TX 中断向量和 HAL RX/TX 回调转发（ISR 只入队）。Emm42 的 TX 队列为**每条总线独立 128 帧**，帧内带 `hcan`；一条总线满/bus-off 不会阻塞另一条。
 - `BSP/Src/App.c`：先启动 CAN1 再启动 CAN2，`Board_Motor_Init()` 按左右映射注册 4 个电机（FL/RL→CAN1，FR/RR→CAN2）；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈）、`Board_Control_Init()` 创建 `ctrl` 任务（prio 5、768 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
@@ -136,14 +138,72 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 
 ## LetterShell / 串口
 
-- 默认 115200 8N1，`Shell` 使用 512B 输入缓冲。
+- 默认 115200 8N1，`Shell` 输入缓冲 `s_shell_buffer[1024]`。LetterShell 按
+  `SHELL_HISTORY_MAX_NUMBER + 1 = 6` 均分，单行命令上限约 **169 字符**（原 512B 只有 84 字符，
+  加 `Board_ShellFs.c` 时一并放大，便于 `write`/`append` 带引号文本和 LFN 路径）。
+- `SHELL_PARAMETER_MAX_NUMBER=8`（命令名 + 最多 7 个参数）；带空格的多词文本请用双引号包成
+  一个参数，例如 `write notes.txt "hello world"`。超过 7 个参数的尾部会被 LetterShell 忽略。
 - RX 每字节中断放入 StreamBuffer；TX 通过 USART1 DMA 发送，并用静态 SRAM 缓冲分块，避免 CCMRAM 任务栈被 DMA 访问。
-- 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`sdblk`（阻塞读扇区 0/1 诊断）、`ls [path]`、`cd <path>`、`heap`，
-  `log info/write/flush/ls/dump/bench`、`lograte [hz] [seconds]`、`cpu [ms]`，以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
+- 可用命令：`help`、`sdinfo`、`sdmount`、`sdtest`、`sdblk`（阻塞读扇区 0/1 诊断）、`ls [path]`、`cd <path>`、`pwd`、`heap`，
+  `mkdir <dir>`、`touch <file>`、`cat|read <file> [max]`、`write <file> [text...]`、`append <file> [text...]`、
+  `edit <file>`（行编辑器，见下），`log info/write/flush/ls/dump/bench`、`lograte [hz] [seconds]`、`cpu [ms]`，
+  以及 LetterShell 自带的 `cmds/users/vars/clear` 等。
 - `sdtest` 会在 SD 根目录写 `0:/sdtest.txt` 并校验读回，是硬件验证命令。
 - 本工程所有 `argc/argv` 风格命令必须用 `SHELL_TYPE_CMD_MAIN`；`SHELL_TYPE_CMD_FUNC`
   是给「按类型解析参数」的 C 函数用的。之前 `ls/cd` 用了 FUNC，带参数时会把字符串
   当整数解析，已一并改正。
+
+## Shell 文件操作与文本编辑器（Board_ShellFs.c）
+
+`BSP/Src/Board_ShellFs.c` 注册 `mkdir`/`touch`/`cat`/`read`/`write`/`append`/`pwd`/`edit` 八个命令，
+与原有 `ls`/`cd`/`sdmount`/`sdtest`/`log` 共存：
+
+| 命令 | 作用 / 语义 |
+| --- | --- |
+| `mkdir <dir>` | `f_mkdir` 新建目录；相对路径从 `cd` 当前目录解析，`0:/...` 或 `/...` 为绝对路径；已存在 `res=8`，父目录不存在 `res=5` |
+| `touch <file>` | 不存在则建 0 字节文件；已存在保留原内容（打印大小，不清空）；目录/缺父目录报错 |
+| `cat <file> [max]` / `read` | 显示文本：默认最多 2048 字节、硬上限 8192；CR/LF/CRLF 统一显示为 CRLF，控制字节显示为 `.`；超限打印 `is M byte(s); shown N` 提示 |
+| `write <file> [text...]` | **覆盖**写：有文本写 `text + CRLF`；无文本把文件截断为 0 字节；不存在则创建；多词用双引号 |
+| `append <file> [text...]` | **追加**一行 `text + CRLF`；不存在则创建；原文件末尾不是 CR/LF 时先补 CRLF；无文本追加空行 |
+| `pwd` | 显示当前 FatFs 目录（`0:/...`） |
+| `edit <file>` | 行编辑器：`show/append/insert/set/del/save/quit`（含别名、`wq`、`cancel`）；固定 **64 行 × 100 字节**，不 malloc；打开不存在的文件可新建，`quit` 未保存则丢弃，只有 `save` 写卡 |
+
+示例（假设卡已 `sdmount`）：
+
+```text
+mkdir notes
+cd notes
+pwd
+touch todo.txt
+write todo.txt "buy milk"
+append todo.txt "call lab"
+cat todo.txt
+edit todo.txt
+```
+
+`edit` 会话示例（`edit> ` 提示符；`edit*> ` 表示有未保存修改）：
+
+```text
+edit> show
+edit: 2 line(s)
+ 1: buy milk
+ 2: call lab
+edit> set 2 call lab at 3pm
+edit: line 2 updated (15 char(s); unsaved)
+edit*> append send report
+edit: appended line 3 (11 char(s); unsaved)
+edit*> save
+edit: saved 3 line(s), 40 byte(s) to 'todo.txt'
+edit> quit
+```
+
+要点：编辑器内的文本按字面保存，**不**像 shell 命令行那样去引号（`append "x"` 会存成带引号的
+`"x"`）；shell 命令行上的 `write`/`append` 才需要双引号包住带空格的文本。`edit` 打开超过 64 行、
+单行超过 100 字节或含 NUL/ESC 等二进制控制字节的文件会**拒绝编辑**
+（不会截断或改写原文件）；行尾统一按 CRLF 保存；`save` 用 `f_open(FA_CREATE_ALWAYS)` 原地重写，
+磁盘满/卡拔出时可能留下部分内容，但 RAM 缓冲会保留、可修复后重试 `save`。未插卡或未挂载时所有
+命令立即报错并提示 `sdmount`，不进入 SDIO 超时循环。完整语义、限制和上板测试清单见
+[Docs/ShellFs.md](../Docs/ShellFs.md)；主机测试 `mingw32-make -C Test/shell_fs run`（305 项检查）。
 
 ## Shell 测试指令（Board_ShellTest.c）
 
@@ -197,7 +257,7 @@ motor query 1
 
 注意：`imu test/decode` 只验证解析算法，不代替真实串口；实时数据用 `imu status/live`
 （HWT101 已绑定 USART2/U14，115200）。`flow decode` 同样可离线验证 LC307 解析器；实机需把模块
-接 CN10（TX/RX 交叉、共地、5V），`flow status` 中 `ready=1` 才表示模块已初始化并收到帧。
+接 CN9（USART6，TX/RX 交叉、共地、5V），`flow status` 中 `ready=1` 才表示模块已初始化并收到帧。
 `bench sensors` 适合一键验证两个传感器；`bench motor` 会让电机短时转动，执行前确认机构安全。
 完整台架步骤/预期输出/结果记录表见 [Docs/BenchTest.md](../Docs/BenchTest.md)。
 
@@ -221,7 +281,7 @@ motor query 1
 - `Drivers/LC307`：优象/WHEELTEC LC307 光流解析与配置命令库（纯 C，不依赖 HAL/RTOS）。
   手册/配置表/官方 F4 例程见 `资料/光流计/WHEELTEC LC307光流模块附送资料`；协议和接线见
   [Docs/OpticalFlow_LC307.md](../Docs/OpticalFlow_LC307.md)。应用层 `Board_Flow` 绑定
-  USART3（CN10，19200）并自动监听/配置；离线 `flow decode` 已验证，实机待接线验证。
+  USART6（CN9，19200）并自动监听/配置；离线 `flow decode` 已验证，实机已出数。
 - 工程启动时 `App_Init()` 创建 `App_CanRxTask`、注册 `emm42_motor_set_rx_notify()`，然后
   先 `Board_Can1_Start()` 再 `Board_Can2_Start()`（CAN2 过滤器寄存器挂在 CAN1 上，必须先启 CAN1）。
   CAN1/CAN2 都配置为 1Mbps、pass-all 过滤器放 FIFO0，各自打开 RX0/TX 中断（优先级 6）。

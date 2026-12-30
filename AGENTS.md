@@ -66,22 +66,46 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
-> **2026-12-30 最新：双 CAN 已实现并编译，等待改线/烧录实测**。完整记录见
-> [Docs/Handoff_2026-12-29.md 第 11 节](Docs/Handoff_2026-12-29.md)。
-> - 地线重新处理后复测（仍单 CAN1）：**没有改善**。EKF 单独 10s `updates=527 missed=0
->   fresh=0F`，但 `CAN1 TEC=105`；零速 `control hold` 仍 RL4 7/8 丢（`fresh=0B`），
->   `missed` +397，`lost_ms` 最大 160，TEC 回 1（净计数，成功帧抵消）。
-> - 手册核对：`ZDT_CAN` 无独立信号地；同步触发 `00 FF 66 6B` 广播；广播只有 ID1 回复；
->   `Response` 只是应用层 ACK。代码触发现有“两路广播 + addressed ID1”，比手册多一帧。
-> - **双 CAN 已落地（用户确认左/右分）**：CAN1=FL(ID1)+RL(ID4)→CN3，CAN2=FR(ID2)+RR(ID3)→CN4；
->   两路 1Mbps，过滤器 bank0/bank14，CAN2 RX0/TX 向量在 `Board_Can.c`；`Board_Motor` 按
->   `BOARD_MOTOR_CAN_*` 分总线；同步触发两路广播 + ID1；`can` 分别打印两路 TEC/ESR。
-> - 构建：`text 127344 / data 41100 / bss 51960`，无 warning；`Test/control_trace`、
->   `Model/KF`、`Model/Lqr` 主机测试全过；**未烧录/未实车**（用户断电改线）。
-> - 接线注意：每条总线两端各 120Ω，CAN1/CAN2 不要互相并联终端；两侧功率地星形单点；
->   不要在 `.ioc` 勾选 CAN2_RX0/TX NVIC，避免和 BSP 向量重复。
-> - 上电后顺序：`can`（两路 TEC0）→ `ekf start` 10s → `can`/`ekf status` → `control hold 10000`
->   → `control trace` → `can`；确认 RL4/TEC 是否改善，再跑 0.3m/s 1×300 / 1×1m / 5×1m。
+> **2026-12-30 最终收工状态（先读这个）**：
+> - **电机映射**：3/4 号对调后 `FL=ID1、FR=ID2、RR=ID4、RL=ID3`；物理
+>   **CAN1=ID1+ID3（左前+左后）、CAN2=ID2+ID4（右前+右后）**，两路 1Mbps、各 60Ω。
+> - **EKF 已重构为 3 状态位置 EKF `[x,y,yaw]`**（`Model/KF/inc/mecanum_pos_ekf.h`）：
+>   四轮里程计位置增量预测、LC307 光流位置增量观测、HWT101 yaw；**不再有 vx/vy 速度状态**，
+>   缺轮时位置保持，不再用旧速度积分。`vx/vy` 仅由 odom/光流滤波给控制 D 项。
+> - **光流**：USART6（PC6/PC7，CN9）、19200；实测离地高度 **6.164cm**；轴向实测
+>   **flow_y=车体向前、flow_x=车体向右**（`+flow_y`、`-flow_x`）；`BOARD_FLOW_SCALE=2.9`。
+> - **标定数据**：10cm 实际 **101mm**（EKF≈92，odom≈126）；1.5m 实际约
+>   **2060mm**、odom≈**2030mm**、EKF(scale=2.1)≈**1490mm**，因此把 flow scale 改为 **2.9**；
+>   1.5m 最终 `TARGET` 11.26s，error 6/1mm，yaw 135° 保持；CAN 全程 TEC0；
+>   后轮 ID3/ID4 仍间歇缺 fresh（`missed` 503，fresh 03/0B），但不再导致 EKF 过冲。
+> - **最新构建**：`text 139784 / data 41100 / bss 62376`，无 warning；已合并
+>   `shell-fs-dev` 的 LetterShell FatFs 命令/编辑器（305 主机测试通过）。
+> - **烧录状态**：最后一次 `BOARD_FLOW_SCALE=2.9` 固件**尚未烧录**：DAP 出现
+>   `CMSIS-DAP command CMD_INFO failed` / COM8 `semaphore timeout`，需用户重新插拔
+>   DAP USB（或给目标重新上电）后再 `flash.sh -i cmsis-dap --speed 500 --no-build`。
+> - **下一步（明天）**：插好 DAP 烧录 → `can`/`ekf status` 看 flow → 跑 10cm 确认
+>   scale=2.9 → 再跑 1.5m/30cm 复测；之后查后轮回包、光流 y 轴/lateral、odom 打滑、
+>   速度偏慢（1.5m 用 11.3s）；车未摆正时 `control move` 只保持起点 yaw，不会自动回正。
+> - 车当前保持停止；`control IDLE`、EKF 停；未再发运动命令。
+> 完整记录见 [Docs/Handoff_2026-12-29.md 第 11/12 节](Docs/Handoff_2026-12-29.md)。
+> - **3/4 号电机装反（用户确认）**：3 号现在左后(RL)、4 号现在右后(RR)；软件映射改为
+>   `ID_RR=4、ID_RL=3`，物理 **CAN1=ID1(FL)+ID3(RL)，CAN2=ID2(FR)+ID4(RR)**（轮位即左/右分）。
+>   注意：早期“1,4 在 CAN1”是装反前/接线误记；实测 1,3 在 CAN1、2,4 在 CAN2。
+> - **双 CAN 实测**：CAN1/CAN2 均 1Mbps、各 60Ω；`can` 两路 TEC=0/REC=0/LEC=0/BOFF=0；
+>   `motor query 1..4` 全部应答；EKF 8s `updates=427 missed=0 fresh=0F wheel_ok=1`，
+>   yaw=128.18°/odom=127.73°/gyro=128.19° 一致；TXQ high=5/full=0。此前 CAN1 bus-off 由
+>   接线/极性引起，改好后消失；`TXQ` 改为每路独立 128 帧（CAN1 故障不再堵 CAN2）。
+> - **光流已改 USART6（PC6/PC7，CN9）**：`flow status` ready=1/valid=1，约 50Hz，
+>   `csum_err=0/fmt_err=0`，`config_try=0`；x/y 符号、比例、高度未标定。
+> - **几何更新**：`BOARD_TRACK_WIDTH_M=0.215`、`BOARD_WHEELBASE_M=0.1215`（21.5/12.15cm）。
+> - **control hold 注意**：车被举起时跑过一次 yaw hold，`target=-136/pose=-123/error=-13°`，
+>   输出 `w=-1000mrad/s`，四轮空转；已 `control stop`+`ekf stop`、四轮 disable，之后未再动。
+>   举车时轮子无地面反力，yaw hold 不能作为有效测试；HWT101/EKF yaw 在载车 20s 内从
+>   -139°→-156° 的漂移/闭环不收敛需放回地面复测。**车未落地/未清场前不要再跑 control**。
+> - **待做**：车放地面后复测 `control hold`（yaw 方向/零漂/符号）→ 0.3m/s 1×300 → 1×1m →
+>   5×1m → 0.5m/s；若后轮位置仍间歇缺拍（此前 trace 07/03），再查 ID3/ID4 回包/供电。
+> - **子智能体 `shell-fs-dev` 正在做** LetterShell FatFs 新命令（mkdir/touch/cat/write/edit
+>   简单文本编辑器）；完成后 root 复核/编译/上板。
 > - 用户约束不变：最终 0.5m/s 不降、当前临时 0.3m/s、PD+FF 默认、ID1/ID2 反馈关闭、
 >   EKF 精度优先、`control test`/`move` 120s。
 

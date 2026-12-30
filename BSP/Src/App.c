@@ -46,7 +46,7 @@ void App_Init(void)
     (void)Board_Can1_Start();
     (void)Board_Can2_Start();
 
-    // 四轮 Emm42 共享实例：FL=1/RL=4 在 CAN1，FR=2/RR=3 在 CAN2；
+    // 四轮 Emm42 共享实例：FL=1/RL=3 在 CAN1，FR=2/RR=4 在 CAN2（3/4 号电机对调后）；
     // EKF 和 Shell 台架共用。映射见 Board_Config.h。
     Board_Motor_Init();
 

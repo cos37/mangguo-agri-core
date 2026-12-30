@@ -1,13 +1,19 @@
-// 50Hz 定位任务：四轮 Emm42 里程计 + HWT101 陀螺仪 6 状态 EKF。
+// 50Hz 定位任务：3 状态位置 EKF（x,y,yaw）+ 四轮 Emm42 里程计 + LC307 光流 + HWT101。
+// 2026-12-30 重构：不再把 vx/vy/omega 放进 EKF，位置不再用旧速度积分。
+//   - 预测：四轮位置增量（车体系 dx/dy）转到世界系；缺轮时 dx=dy=0，位置保持；
+//   - 光流：用 6.164cm 高度把 flow 转成位置增量，作为位置观测修正 x/y；
+//   - yaw：HWT101 omega 预测、yaw 观测；
+//   - vx/vy：只由 odom/光流瞬时速度滤波得到，供控制 D 项，不参与 EKF。
 // 轮端换算/坐标约定见 Model/KF/inc/mecanum_ekf.h；几何参数见 Board_Config.h。
-// 说明：目前是“轮式里程计 + 陀螺仪”融合，LC307 光流尚未接入。
 // 每拍只查 4 个位置（减少 CAN 帧数/丢帧），轮速由位置差/dt 得到；电流每 10 拍查一次。
 // 任务默认关闭，Shell `ekf start` 后运行，`ekf stop` 让出台架总线。
 #include "Board_Localization.h"
 #include "Board_Config.h"
 #include "Board_Motor.h"
 #include "Board_Imu.h"
+#include "Board_Flow.h"
 #include "mecanum_ekf.h"
+#include "mecanum_pos_ekf.h"
 #include "main.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -22,6 +28,7 @@
 #define LOC_GYRO_MAX_AGE_MS    200U
 #define LOC_DT_MAX             0.05f
 #define LOC_PI                 3.14159265358979323846f
+#define LOC_VEL_LPF            0.35f
 
 static const mecanum_params_t s_params =
 {
@@ -88,7 +95,7 @@ static uint8_t Loc_SendQueries(emm42_motor_t *motors[4], uint8_t query_current)
 
 static void Loc_Task(void *arg)
 {
-    mecanum_ekf_t ekf;
+    mecanum_pos_ekf_t ekf;
     mecanum_pose_t odom;
     emm42_motor_t *motors[4];
     int32_t prev_pos[4] = {0};
@@ -98,11 +105,14 @@ static void Loc_Task(void *arg)
     uint32_t last_wheel_tick = 0U;
     uint32_t updates = 0U;
     uint32_t missed = 0U;
+    float vx_body_filt = 0.0f;
+    float vy_body_filt = 0.0f;
+    uint32_t last_flow_frames = 0U;
     uint8_t query_fail_mask = 0U;
     TickType_t last_wake = xTaskGetTickCount();
 
     (void)arg;
-    mecanum_ekf_init(&ekf);
+    mecanum_pos_ekf_init(&ekf);
     memset(&odom, 0, sizeof(odom));
 
     for (;;)
@@ -110,9 +120,13 @@ static void Loc_Task(void *arg)
         Board_Localization_Snapshot_t out;
         Board_Imu_Snapshot_t imu_snap;
         emm42_motor_snapshot_t ms[4];
+        Board_Flow_Snapshot_t flow_snap;
         uint32_t now;
         uint8_t wheel_ok = 0U;
         uint8_t gyro_ok = 0U;
+        uint8_t flow_ok = 0U;
+        uint8_t flow_used = 0U;
+        uint8_t flow_age = 0U;
         float gyro_yaw = 0.0f;
         float gyro_omega = 0.0f;
         float dt_used = 0.0f;
@@ -180,12 +194,25 @@ static void Loc_Task(void *arg)
             }
         }
 
+        // 光流快照：只有 ready + valid + 帧年龄新才算可用；是否“本轮有新帧”在下面判断。
+        memset(&flow_snap, 0, sizeof(flow_snap));
+        if ((Board_Flow_GetSnapshot(&flow_snap) != 0U) && (flow_snap.ready != 0U) &&
+            (flow_snap.valid != 0U) && (flow_snap.last_frame_ms != 0U))
+        {
+            uint32_t fage = now - flow_snap.last_frame_ms;
+            if (fage <= BOARD_FLOW_MAX_AGE_MS)
+            {
+                flow_ok = 1U;
+                flow_age = (uint8_t)((fage > 255U) ? 255U : fage);
+            }
+        }
+
         // 复位/首次对齐：把世界系 yaw 对齐到当前 HWT101 yaw；位置从 0 开始。
         if (s_reset_request != 0U)
         {
             float yaw0 = gyro_ok ? gyro_yaw : 0.0f;
             s_reset_request = 0U;
-            mecanum_ekf_reset(&ekf, yaw0);
+            mecanum_pos_ekf_reset(&ekf, yaw0);
             memset(&odom, 0, sizeof(odom));
             odom.yaw = yaw0;
             updates = 0U;
@@ -193,6 +220,10 @@ static void Loc_Task(void *arg)
             have_prev = 0U;
             valid = 1U;
             last_tick = now;
+            vx_body_filt = 0.0f;
+            vy_body_filt = 0.0f;
+            last_flow_frames = flow_snap.frames;
+            flow_used = 0U;
             if (wheel_ok != 0U)
             {
                 for (i = 0U; i < 4U; i++)
@@ -216,21 +247,24 @@ static void Loc_Task(void *arg)
             }
             dt_used = dt;
 
-            mecanum_ekf_predict(&ekf, dt);
-            if (gyro_ok != 0U)
-            {
-                mecanum_ekf_update_gyro(&ekf, gyro_omega, gyro_yaw);
-            }
+            /* 3 状态位置 EKF：先保存本轮起点，预测用 odom 位置增量；缺轮 dx=dy=0，
+               位置保持，绝不再用旧速度积分。 */
+            const float x_before = ekf.x[MECANUM_POS_EKF_X];
+            const float y_before = ekf.x[MECANUM_POS_EKF_Y];
+            float dx_body = 0.0f;
+            float dy_body = 0.0f;
+            float body_vx = 0.0f;
+            float body_vy = 0.0f;
+            float body_w = 0.0f;
+            float omega_ekf = (gyro_ok != 0U) ? gyro_omega : 0.0f;
+            uint8_t odom_step = 0U;
+
             if (wheel_ok != 0U)
             {
                 float wheel_delta[4];
                 float wheel_dt;
-                float body_vx;
-                float body_vy;
-                float body_w;
 
-                // 位置采样可能隔了若干拍（CAN 丢帧）；轮速必须除以“上次有效位置到本次”
-                // 的实际时间，不能用当前 10ms 周期 dt，否则会把速度放大数倍。
+                // 位置采样可能隔了若干拍（CAN 丢帧）；轮速/odom 的实际时间间隔单独记录。
                 wheel_dt = (float)(now - last_wheel_tick) / 1000.0f;
                 if (wheel_dt < 0.001f)
                 {
@@ -250,17 +284,85 @@ static void Loc_Task(void *arg)
                     wheel_mps[i] = wheel_delta[i] / wheel_dt;
                 }
                 mecanum_odom_step(&s_params, &odom, wheel_delta);
+                mecanum_delta_to_body(&s_params, wheel_delta, &dx_body, &dy_body, &body_w);
                 mecanum_forward(&s_params, wheel_mps, &body_vx, &body_vy, &body_w);
-                // 间隔太长的平均速度已不可信，EKF 只用预测/陀螺仪，等下一次有效位置。
-                if (wheel_dt <= 0.10f)
-                {
-                    mecanum_ekf_update_wheel(&ekf, body_vx, body_vy, body_w);
-                }
+                odom_step = 1U;
             }
             else
             {
                 missed++;
             }
+
+            mecanum_pos_ekf_predict(&ekf, dx_body, dy_body, omega_ekf, dt);
+            if (gyro_ok != 0U)
+            {
+                mecanum_pos_ekf_update_yaw(&ekf, gyro_yaw);
+            }
+
+            /* 光流位置增量观测：x_meas = 本轮起点 + 光流位移（世界系）。
+               只有本轮有新帧、valid、年龄合格才更新；否则只用 odom/陀螺仪预测。 */
+            if ((flow_ok != 0U) && (flow_snap.frames != last_flow_frames))
+            {
+                float flow_dt = (float)flow_snap.data.timespan_us / 1000000.0f;
+                float fdx;
+                float fdy;
+                float cy;
+                float sy;
+                float wx;
+                float wy;
+
+                if ((flow_dt < 0.005f) || (flow_dt > 0.05f))
+                {
+                    flow_dt = dt;
+                }
+                // 2026-12-30 实车：前进时 flow_y 才是大信号、flow_x≈0；
+                // 因此 body forward=+flow_y，body left=-flow_x。
+                fdx = flow_snap.data.flow_y_rad_s * BOARD_FLOW_HEIGHT_M *
+                      BOARD_FLOW_FORWARD_SIGN * BOARD_FLOW_SCALE * flow_dt;
+                fdy = flow_snap.data.flow_x_rad_s * BOARD_FLOW_HEIGHT_M *
+                      BOARD_FLOW_LEFT_SIGN * BOARD_FLOW_SCALE * flow_dt;
+                cy = cosf(ekf.x[MECANUM_POS_EKF_YAW]);
+                sy = sinf(ekf.x[MECANUM_POS_EKF_YAW]);
+                wx = cy * fdx - sy * fdy;
+                wy = sy * fdx + cy * fdy;
+                mecanum_pos_ekf_update_flow(&ekf, x_before + wx, y_before + wy);
+                last_flow_frames = flow_snap.frames;
+                flow_used = 1U;
+            }
+
+            /* 控制 D 项用的速度：odom 优先，缺轮时用光流，二者都没有就衰减；
+               这些值不进入位置 EKF。 */
+            {
+                float target_vx = 0.0f;
+                float target_vy = 0.0f;
+                uint8_t have_vel = 0U;
+
+                if (odom_step != 0U)
+                {
+                    target_vx = body_vx;
+                    target_vy = body_vy;
+                    have_vel = 1U;
+                }
+                else if (flow_ok != 0U)
+                {
+                    target_vx = flow_snap.data.flow_y_rad_s * BOARD_FLOW_HEIGHT_M *
+                                BOARD_FLOW_FORWARD_SIGN * BOARD_FLOW_SCALE;
+                    target_vy = flow_snap.data.flow_x_rad_s * BOARD_FLOW_HEIGHT_M *
+                                BOARD_FLOW_LEFT_SIGN * BOARD_FLOW_SCALE;
+                    have_vel = 1U;
+                }
+                if (have_vel != 0U)
+                {
+                    vx_body_filt += LOC_VEL_LPF * (target_vx - vx_body_filt);
+                    vy_body_filt += LOC_VEL_LPF * (target_vy - vy_body_filt);
+                }
+                else
+                {
+                    vx_body_filt *= 0.7f;
+                    vy_body_filt *= 0.7f;
+                }
+            }
+
             updates++;
             last_tick = now;
         }
@@ -281,12 +383,13 @@ static void Loc_Task(void *arg)
             missed++;
         }
 
-        out.x = ekf.x[MECANUM_EKF_X];
-        out.y = ekf.x[MECANUM_EKF_Y];
-        out.yaw = ekf.x[MECANUM_EKF_YAW];
-        out.vx = ekf.x[MECANUM_EKF_VX];
-        out.vy = ekf.x[MECANUM_EKF_VY];
-        out.omega = ekf.x[MECANUM_EKF_OMEGA];
+        out.x = ekf.x[MECANUM_POS_EKF_X];
+        out.y = ekf.x[MECANUM_POS_EKF_Y];
+        out.yaw = ekf.x[MECANUM_POS_EKF_YAW];
+        // 控制 D 项用的速度（odom/光流滤波），不是 EKF 状态。
+        out.vx = vx_body_filt;
+        out.vy = vy_body_filt;
+        out.omega = (gyro_ok != 0U) ? gyro_omega : 0.0f;
         out.odom_x = odom.x;
         out.odom_y = odom.y;
         out.odom_yaw = odom.yaw;
@@ -300,6 +403,10 @@ static void Loc_Task(void *arg)
         out.wheel_ok = wheel_ok;
         out.valid = valid;
         out.dt = dt_used;
+        out.flow_ok = flow_ok;
+        out.flow_used = flow_used;
+        out.flow_age_ms = flow_age;
+        out.flow_frames = flow_snap.frames;
         for (i = 0U; i < 4U; i++)
         {
             out.wheel_pos[i] = ms[i].real_position;

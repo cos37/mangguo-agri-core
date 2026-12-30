@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // 四轮 Emm42 共享实例：Shell 台架命令、100Hz 定位任务使用同一组电机对象，
-// 避免同一 CAN ID 被重复注册。ID 映射见 Board_Config.h（默认 FL=1,FR=2,RR=3,RL=4）。
+// 避免同一 CAN ID 被重复注册。ID 映射见 Board_Config.h（3/4 号对调后 FL=1,FR=2,RR=4,RL=3）。
 #define BOARD_MOTOR_COUNT 4U
 
 typedef enum

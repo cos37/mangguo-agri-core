@@ -11,7 +11,10 @@
 #include <string.h>
 
 static Shell s_shell;
-static char s_shell_buffer[512];
+// LetterShell splits this buffer into (SHELL_HISTORY_MAX_NUMBER + 1) = 6 parts,
+// so 1024 bytes gives a 170-byte command line (~169 chars). The extra room lets
+// `write`/`append` carry quoted text and lets `edit <file>` take long LFN paths.
+static char s_shell_buffer[1024];
 
 void Board_Shell_Init(void)
 {

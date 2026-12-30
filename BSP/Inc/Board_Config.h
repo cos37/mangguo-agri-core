@@ -64,13 +64,13 @@
 // ---------------------------------------------------------------------------
 #define BOARD_MOTOR_ID_FL       1U
 #define BOARD_MOTOR_ID_FR       2U
-#define BOARD_MOTOR_ID_RR       3U
-#define BOARD_MOTOR_ID_RL       4U
-// 2026-12-30 双 CAN 拓扑（用户确认左/右分）：
-//   CAN1 = 左前 FL(ID1) + 左后 RL(ID4)，接底板 CN3（PD0/PD1）；
-//   CAN2 = 右前 FR(ID2) + 右后 RR(ID3)，接底板 CN4（PB12/PB13）。
+#define BOARD_MOTOR_ID_RR       4U   // 2026-12-30 用户确认：4 号电机装在右后
+#define BOARD_MOTOR_ID_RL       3U   // 2026-12-30 用户确认：3 号电机装在左后
+// 2026-12-30 双 CAN 拓扑（3/4 号电机对调后，按轮位即左/右分）：
+//   CAN1 = 左前 FL(ID1) + 左后 RL(ID3)，接底板 CN3（PD0/PD1）；
+//   CAN2 = 右前 FR(ID2) + 右后 RR(ID4)，接底板 CN4（PB12/PB13）。
 // 每条总线独立 1Mbps、两端各 120Ω；两侧的电机电源/地仍按星形单点共地。
-// 若以后左右对调，只改这四个宏；Board_Motor_CanForId() 会据此选 hcan1/hcan2。
+// 若以后改变接线/轮位，只改 ID/CAN 宏；Board_Motor_CanForId() 会据此选 hcan1/hcan2。
 #define BOARD_MOTOR_CAN_FL      1U
 #define BOARD_MOTOR_CAN_FR      2U
 #define BOARD_MOTOR_CAN_RR      2U
@@ -99,5 +99,20 @@
 // 0 = 上电不自动查询电机，接好电机后 Shell `ekf start`；1 = 上电自动运行。
 // 实测无电机时自动运行会因 CAN 无应答/错误被动让 ekf 任务占约 60% CPU，先默认 0。
 #define BOARD_EKF_AUTO_START    0U
+
+// LC307 光流计（USART6 / CN9）2026-12-30 用户实测离地高度 6.164 cm。
+// 光流原始值 flow_x/y 换算：rad/s = raw/200；m = rad/s * height * timespan(s)。
+// 2026-12-30 实车标定：前进时 flow_y 明显为正、flow_x≈0，说明模块轴向是
+//   flow_y = 车体向前(+x)，flow_x = 车体向右；因此 body forward=+flow_y，body left=-flow_x。
+// 如果以后模块旋转 90°，改这两个方向宏；尺度用 BOARD_FLOW_SCALE 微调（1.0=按高度换算）。
+#define BOARD_FLOW_HEIGHT_M     0.06164f
+#define BOARD_FLOW_FORWARD_SIGN 1.0f
+#define BOARD_FLOW_LEFT_SIGN    -1.0f
+// 2026-12-30 标定：
+//   - 1.5m 直线实车：实际约 2060mm，odom≈2030mm，EKF(scale=2.1)≈1490mm -> flow 仍偏小；
+//   - 按 2060/1490 修正：2.1 * 1.38 ≈ 2.9。先固定 2.9，后续可做在线/长直线标定。
+#define BOARD_FLOW_SCALE        2.9f
+// 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
+#define BOARD_FLOW_MAX_AGE_MS   80U
 
 #endif /* BOARD_CONFIG_H */

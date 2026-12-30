@@ -63,6 +63,9 @@ FREERTOS_SOURCES := \
   $(FREERTOS_DIR)/port.c \
   $(FREERTOS_DIR)/heap_4.c
 
+# The BSP/Src/*.c wildcard also compiles Board_ShellFs.c (FatFs shell file
+# commands + line editor). Its header lives in BSP/Inc/Board_ShellFs.h, which
+# is already on the -IBSP/Inc include path below.
 C_SOURCES += \
   $(wildcard BSP/Src/*.c) \
   $(wildcard Drivers/Emm42/src/*.c) \

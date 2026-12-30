@@ -26,7 +26,7 @@ typedef struct
 
 static Board_MotorSlot_t s_slots[BOARD_MOTOR_COUNT];
 
-// 轮位 → CAN ID；默认 FL=1、FR=2、RR=3、RL=4。
+// 轮位 → CAN ID；3/4 号电机对调后：FL=1、FR=2、RR=4、RL=3。
 static const uint8_t s_pos_id[BOARD_MOTOR_COUNT] =
 {
     BOARD_MOTOR_ID_FL,
@@ -413,7 +413,7 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
         }
     }
 
-    // 双 CAN：每条总线各广播一次 FF 66（CAN1：ID1/ID4；CAN2：ID2/ID3）。
+    // 双 CAN：每条总线各广播一次 FF 66（CAN1：ID1/ID3；CAN2：ID2/ID4）。
     // 另保留单独 addressed ID1：之前单 CAN 时广播曾漏 ID1，多一帧换取可靠起转；
     // 若后续确认广播稳定，可去掉这帧以严格按手册只发广播。
     if (Board_Motor_BroadcastSyncTrigger() != 0)

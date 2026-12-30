@@ -65,6 +65,9 @@ static void Shell_EkfPrintStatus(Shell *shell)
                (unsigned long)s.gyro_age_ms);
     shellPrint(shell, "pos mask: fresh=%02X query_fail=%02X (bits 0..3=FL,FR,RL,RR)\r\n",
                (unsigned)s.pos_fresh_mask, (unsigned)s.pos_query_fail_mask);
+    shellPrint(shell, "flow: ok=%u used=%u age=%ums frames=%lu\r\n",
+               (unsigned)s.flow_ok, (unsigned)s.flow_used,
+               (unsigned)s.flow_age_ms, (unsigned long)s.flow_frames);
     shellPrint(shell, "wheel: ok=%u mps=[", (unsigned)s.wheel_ok);
     {
         uint32_t i;
