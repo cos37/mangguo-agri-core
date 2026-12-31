@@ -118,7 +118,9 @@
 #define BOARD_FLOW_SCALE        1.0f
 #define BOARD_FLOW_ROT_DEG       7.2f
 // 重新启用 flow 融合，跑 50cm 验证 EKF 是否跟随 odom。
-#define BOARD_FLOW_FUSION        1U
+// 2026-12-31 22:xx 诊断：1m/s 实测 1.25m，odom 1.241m、EKF 1.007m，flow 高速欠计约 20%；
+// 先临时关闭 flow 融合验证控制/yaw 与 odom 位置，flow 高速标定后再恢复。
+#define BOARD_FLOW_FUSION        0U
 // 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
 #define BOARD_FLOW_MAX_AGE_MS   80U
 

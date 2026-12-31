@@ -105,6 +105,9 @@ static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
 static uint8_t s_use_pd = 1U; // 默认 PD+前馈；control mode lqr 可切回 LQR
 static float s_omega_filt;    // PD yaw 的 omega 一阶低通
 static float s_last_omega_cmd;
+static uint32_t s_loop_last_tick;
+static uint16_t s_loop_ms;
+static uint16_t s_loop_max_ms;
 
 static void Board_Control_Task(void *arg);
 
@@ -302,6 +305,9 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_loop_last_tick = 0U;
+    s_loop_ms = 0U;
+    s_loop_max_ms = 0U;
     return BOARD_CONTROL_OK;
 }
 
@@ -504,8 +510,24 @@ static void Board_Control_Task(void *arg)
         float wheel_rpm[4];
         uint32_t elapsed;
         uint32_t i;
+        uint32_t loop_now;
 
         vTaskDelay(pdMS_TO_TICKS(BOARD_CONTROL_PERIOD_MS));
+        loop_now = HAL_GetTick();
+        if (s_loop_last_tick != 0U)
+        {
+            uint32_t loop_dt = loop_now - s_loop_last_tick;
+            if (loop_dt > 0xFFFFU)
+            {
+                loop_dt = 0xFFFFU;
+            }
+            s_loop_ms = (uint16_t)loop_dt;
+            if (s_loop_ms > s_loop_max_ms)
+            {
+                s_loop_max_ms = s_loop_ms;
+            }
+        }
+        s_loop_last_tick = loop_now;
         if (s_ready == 0U)
         {
             continue;
@@ -742,6 +764,9 @@ static void Board_Control_Task(void *arg)
         s_status.vx_cmd = vx_cmd;
         s_status.vy_cmd = vy_cmd;
         s_status.omega_cmd = omega_cmd;
+        s_status.loop_ms = s_loop_ms;
+        s_status.loop_max_ms = s_loop_max_ms;
+        s_status.omega_filt = s_omega_filt;
         Board_Control_Unlock();
 
         if ((cmd.timeout_ms > 0U) && (elapsed >= cmd.timeout_ms))

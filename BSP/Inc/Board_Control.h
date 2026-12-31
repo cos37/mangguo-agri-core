@@ -63,6 +63,11 @@ typedef struct
     float vx_cmd;
     float vy_cmd;
     float omega_cmd;
+
+    // 2026-12-31 诊断：控制任务实际周期与 yaw 的 omega 滤波值，用于排查高速 yaw 极限环。
+    uint16_t loop_ms;
+    uint16_t loop_max_ms;
+    float omega_filt;
 } Board_Control_Status_t;
 
 // 最近的定位判定，按控制任务实际读取顺序保存。停止后保留，下一次命令继续滚动。

@@ -118,6 +118,9 @@ static void ShellControl_Status(Shell *shell)
     shellPrint(shell, "cmd:    vx=%ldmm/s vy=%ldmm/s w=%ldmrad/s\r\n",
                (long)(s.vx_cmd * 1000.0f), (long)(s.vy_cmd * 1000.0f),
                (long)(s.omega_cmd * 1000.0f));
+    shellPrint(shell, "ctrl:   loop=%ums max=%ums omega_filt=%ldmrad/s\r\n",
+               (unsigned)s.loop_ms, (unsigned)s.loop_max_ms,
+               (long)(s.omega_filt * 1000.0f));
 }
 
 static void ShellControl_Trace(Shell *shell)

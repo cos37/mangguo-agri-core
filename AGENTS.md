@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **1m/s 调参后复测（22:0x，用户实测 1.25m）**：目标 1m，实际 **1.25m**；odom 终值 **1.241m**（准），
+>   EKF 终值 **1.007m**（flow 高速欠计约 20%，EKF 被 flow 拉小）；在目标处 yaw 仍 143±2°、w ±0.3~0.7rad/s，
+>   跑了 18.9s 仍未 TARGET（位置误差 0/0，但速度/姿态判据不满足），手动 stop。run 中 CAN1 TEC=52、EKF
+>   missed=850、wheel_ok=0；ID3 母线电压读数 **30466mV**（此前 23.5V，异常；TEC104→52，待确认电池/供电）。
+>   已做：临时关 flow 融合（先验证 odom 控制）、control 增加 `loop/max/omega_filt` 遥测；已烧录，待清场+确认电压后复测。
+>
 > - **1m/s 梯形前馈首测（21:5x）**：`control move 1000 0 30000`；EKF `wheel mps` 实测约 **0.99m/s**；
 >   2.1s 时 pose 0.997m、error 6/12mm，3.52s 时 error 2/14mm，但 yaw 在 89~96.8° 振荡、w ±0.3~0.67rad/s，
 >   **未进 TARGET**，4.12s 手动 stop（reason=USER）。odom y=1.235m vs EKF 0.998m（高速轮滑可能让 odom 偏大，
