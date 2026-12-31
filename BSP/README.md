@@ -14,7 +14,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | 屏幕 | HS096T01H13（0.96" 80x160，ST7735S），SPI1 半双工发送 + DMA2 Stream5；当前 160×80 横屏，LVGL 停用，`肥鱼图2.png` 映射到左侧 80×80、其余黑，Y 偏移 23；右半屏硬件拉扯、左半屏正常 |
 | SD/FAT | SDIO 4-bit 24MHz，**纯 DMA**（DMA2 Stream3/6，PFCTRL + 4-beat 突发），512B 乒乓缓冲，FatFs R0.16，PA15 卡检测（低有效）；1 GB microSD 已验证 |
 | 日志 | `Board_Log`：32 KB SRAM 环形缓冲 + 低优先级 `log` 任务 4 KB 批量写 FatFs（4 MB 分段 `LOGxxxx.BIN`）；手动/传感器写 + `log dump` 回读；见 [Docs/Logging.md](../Docs/Logging.md) |
-| Shell | LetterShell，USART1 115200 8N1；RX 中断 + StreamBuffer，TX DMA2 Stream7 |
+| Shell | LetterShell，USART1 115200 8N1；RX 中断 + 256B StreamBuffer（ORE 清标志重挂），TX 4KB 环形缓冲 + 非阻塞 DMA2 Stream7（TxCplt ISR 续发）；`console` 命令看计数 |
 | 电机/IMU 库 | `Drivers/Emm42`（Emm42 V5.0，双 CAN 1Mbps 已启动）、`Drivers/HWT101`（协议解析库，由 `Board_Imu` 绑定 USART2）、`Drivers/LC307`（光流，由 `Board_Flow` 绑定 USART6） |
 | Shell 测试 | `BSP/Src/Board_ShellTest.c` 独立命令面：`motor` / `can` / `imu` / `bench`；`BSP/Src/Board_ShellFlow.c`：`flow`（LC307）；`BSP/Src/Board_ShellLog.c`：`log`/`cpu`/`lograte`；`BSP/Src/Board_ShellEkf.c`：`ekf` |
 | Shell 文件/编辑 | `BSP/Src/Board_ShellFs.c` + `BSP/Inc/Board_ShellFs.h`：`mkdir`/`touch`/`cat`(`read`)/`write`/`append`/`pwd` 与行编辑器 `edit`（固定 64 行 × 100 字节、无 malloc，`save` 时才写卡）；见 [Docs/ShellFs.md](../Docs/ShellFs.md) |
@@ -60,7 +60,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Log.c` + `BSP/Inc/Board_Log.h`：日志子系统（32 KB 环形缓冲、4 KB 批量、4 MB 分段、手动/传感器 API、回读）。
 - `BSP/Src/Board_ShellLog.c`：`log info/write/flush/ls/dump/bench`、`lograte`、`cpu` 命令。
 - `BSP/Src/Board_Perf.c` + `BSP/Inc/Board_Perf.h`：DWT CYCCNT（168 MHz）作为 FreeRTOS run-time stats 时基；`cpu`/`lograte` 用它算各任务 CPU%。
-- `BSP/Src/Board_Console.c`：USART1 收发；TX 数据先拷到 SRAM 中的 DMA 缓冲。
+- `BSP/Src/Board_Console.c`：USART1 收发；TX 为 4KB 静态环形缓冲 + 非阻塞 DMA（`write` 只入环/启动，`TxCplt` 续发，不再每块等 2s）；RX 为单字节中断 + 256B StreamBuffer，错误回调先清 ORE/NE/FE/PE 再重挂；TX/RX 统计由 `console` 命令查看。USART1 IRQ 优先级为 5（高于 CAN/DMA2 的 6），CubeMX 重新生成后需保留 `Core/Src/usart.c` 的修改。
 - `BSP/Src/Board_Shell.c`：LetterShell 绑定 + `sdinfo/sdmount/sdtest/ls/cd/heap` 命令。
 - `BSP/Src/Board_ShellTest.c`：独立的台架测试命令面：`motor`（Emm42）、`can`（CAN1/CAN2 状态）、`imu`（HWT101 实时/离线解析）、`bench`（电机/传感器自动测试）。
 - `BSP/Src/Board_ShellFs.c` + `BSP/Inc/Board_ShellFs.h`：LetterShell 的 FatFs 文件命令（`mkdir/touch/cat/read/write/append/pwd`）和文本编辑器 `edit`；编辑器用固定 64 行 × 100 字节静态缓冲，不 malloc，只有 `save` 才写卡；未挂载/卡未就绪直接返回清晰错误。主机测试在 `Test/shell_fs/`，详见 [Docs/ShellFs.md](../Docs/ShellFs.md)。

@@ -193,6 +193,23 @@ static int Shell_CmdHeap(int argc, char *argv[])
     return 0;
 }
 
+static int Shell_CmdConsole(int argc, char *argv[])
+{
+    Board_Console_Stats_t st;
+
+    (void)argc;
+    (void)argv;
+    Board_Console_GetStats(&st);
+    shellPrint(&s_shell, "console tx: bytes=%lu drop=%lu err=%lu\r\n",
+               (unsigned long)st.tx_bytes, (unsigned long)st.tx_drop,
+               (unsigned long)st.tx_err);
+    shellPrint(&s_shell, "console rx: bytes=%lu drop=%lu ore=%lu err=%lu rearm_fail=%lu\r\n",
+               (unsigned long)st.rx_bytes, (unsigned long)st.rx_drop,
+               (unsigned long)st.rx_ore, (unsigned long)st.rx_err,
+               (unsigned long)st.rx_rearm_fail);
+    return 0;
+}
+
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     sdinfo, Shell_CmdSdInfo, show SD card and FatFs status);
@@ -214,3 +231,6 @@ SHELL_EXPORT_CMD(
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     heap, Shell_CmdHeap, show FreeRTOS heap status);
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    console, Shell_CmdConsole, show console TX/RX counters);

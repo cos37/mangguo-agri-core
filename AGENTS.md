@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-30（Asia/Shanghai）
+- 最后更新：2026-12-31（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -66,6 +66,26 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2026-12-31 上午：Shell 整壳无回显根因已定位并修复（先读这个）**：
+> - 复现：EKF 运行时连续 `help`/`ekf status`/`flow status` 压测，第 6 轮左右整壳无回显。
+>   SWD 读到：PC 在 Idle，`USART1 SR=0xF8`（ORE+RXNE+IDLE）、`CR1=0x200C`
+>   （RXNEIE=0）、`huart1.RxState=READY`、`gState=READY` → **RX 中断被 ORE 停掉**，
+>   shell 卡在 `Board_Console_Read` 的 `xStreamBufferReceive(portMAX_DELAY)`；MCU 没死，
+>   TX 正常。旧 `HAL_UART_ErrorCallback` 只在 `RxState==READY` 时重挂，但 ORE 标志未清，
+>   重挂后会立即再进错误，最终留下 RXNEIE=0。
+> - 修复（`BSP/Src/Board_Console.c` + `BSP/Inc/Board_Console.h`）：
+>   TX 改 **4KB 环形缓冲 + 非阻塞 DMA**（`write` 只入环/启动，`TxCplt` ISR 续发下一块，
+>   删除 1s mutex / 每 256B 等 2s 的同步 DMA）；RX 错误回调先清 ORE/NE/FE/PE 再重挂，
+>   `RxCplt` 重挂失败时 abort+retry；USART1 IRQ 优先级 6→5（高于 CAN/DMA 的 6）；
+>   新增 `console` 命令统计 TX/RX/drop/ore/err/rearm_fail。
+> - 注意：RX StreamBuffer 保持 256B；试过 1024B 导致上电 `vApplicationMallocFailedHook`
+>   （FreeRTOS heap 紧张），已改回 256B；TX 环是静态 BSS，不占 heap。
+> - 验证：修复后同样压测 15 轮 `bad=0`；`console`：tx=47580B / rx=498B /
+>   drop=0 / ore=0 / err=0 / rearm_fail=0；EKF 运行中两路 CAN TEC0；构建
+>   `text 140600 / data 41100 / bss 66248`；已烧录，`EKF stop`、`control IDLE`、车未动。
+> - 仍需注意：DAP 的 COM8 之前也出现过整壳无响应后重插恢复；本次已定位 MCU 侧 RX 根因，
+>   但若再次无回显，优先看 `console` 计数和 SWD（`RxState/CR1/SR`）。CH340 仍未接。
+>
 > **2026-12-30 最终收工状态（先读这个）**：
 > - **电机映射**：3/4 号对调后 `FL=ID1、FR=ID2、RR=ID4、RL=ID3`；物理
 >   **CAN1=ID1+ID3（左前+左后）、CAN2=ID2+ID4（右前+右后）**，两路 1Mbps、各 60Ω。
