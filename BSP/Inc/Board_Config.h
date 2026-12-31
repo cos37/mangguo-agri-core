@@ -113,9 +113,9 @@
 #define BOARD_FLOW_LEFT_SIGN    1.0f
 #define BOARD_FLOW_SCALE        2.0f
 #define BOARD_FLOW_ROT_DEG       0.0f
-// 2026-12-31 20:xx：odom-only 30cm 已 TARGET（EKF/odom 一致），现在重新启用 flow 位置观测，
-// 验证手持标定后的 forward=+y / left=+x 是否不再把 EKF 拉偏；若仍不对，回到 0 只用 odom。
-#define BOARD_FLOW_FUSION        1U
+// 2026-12-31 20:xx：50cm 实际 65cm、odom 656mm 正确，但 EKF(flow fusion)=496mm 仍被 flow 拉小；
+// 先关闭 flow 位置观测，只用 odom+gyro 验证 50cm 控制；flow 的尺度/时序单独排查。
+#define BOARD_FLOW_FUSION        0U
 // 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
 #define BOARD_FLOW_MAX_AGE_MS   80U
 

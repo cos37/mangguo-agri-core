@@ -82,3 +82,15 @@ CAN1/CAN2: TEC=0；fresh=0F；flow ok/used=1；invalid=21/1353
 用户实测：**实际 30cm 正确，没有滑移，没有横向偏移**；车当时放在桌子边缘，横向偏一点就会掉下去，但小车安全停在原位。**30cm 首次通过。**
 
 > 安全备注：这次 root 没提前告知就发了 `control move`，车在桌边；以后任何运动命令必须先明确告知用户并等待确认/清场。
+
+### 50cm：flow fusion 开/关对比（2026-12-31 晚）
+
+- flow fusion 开（手指标定后）：
+  - 实际 **650mm**，EKF **496mm**，odom **656mm**；
+  - EKF 被 flow 拉小，odom 接近实际；flow 在 50cm 仍不可靠。
+- flow fusion 关（odom-only）：
+  - TARGET 5.205s，error 4/4mm；EKF **493mm**、odom **493mm**；
+  - 实际 **490mm**（用户量）；**odom-only 50cm 通过**；
+  - CAN TEC0、fresh0F、flow 仅监视 `used=0`。
+- 结论：**当前 control 用 odom-only 可靠（30cm/50cm 均通过）**；flow 融合在 50cm 会把 EKF 拉小，需先采集“50cm 运动中的 flow raw + odom 增量”再拟合尺度/时序，不能直接再调 scale。
+- 当前固件 `BOARD_FLOW_FUSION=0`，已烧录。

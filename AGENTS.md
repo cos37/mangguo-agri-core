@@ -73,6 +73,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 > - 30cm 验证：TARGET 4.995s；target `-286,-88`；EKF `-280,-86`；odom `-284,-86`；
 >   error 6/0mm；yaw 保持；CAN 两路 TEC0；fresh0F；flow used=1。
 > - 用户实测：**实际 30cm 正确、没有滑移、没有横向偏移**；车放在桌子边缘也没掉。
+> - **50cm 对比**：flow fusion 开时实际 650mm、EKF 496、odom 656（flow 仍拉小）；关掉 flow
+>   （odom-only）后 EKF/odom 493mm、实际 490mm，TARGET 5.2s/error 4/4mm，**odom-only 50cm 通过**。
+>   当前 `BOARD_FLOW_FUSION=0`（已烧录）：control 用 odom-only，flow 仅监视；下一步先在 50cm
+>   运动中同时记录 flow raw 与 odom 增量做尺度/时序拟合，再决定是否重新启用 flow。
 > - **安全教训**：这次 root 未提前告知就发 `control move`，车在桌边；以后任何运动命令必须先明确
 >   告知用户并等待确认/清场，不得静默发车。
 > - 下一步：在清空的地面跑 **1.5m** 复核 scale/flow，再重复 30cm、0.3→0.5m/s、5×1m。
