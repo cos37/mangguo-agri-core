@@ -66,6 +66,18 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2026-12-31 晚：开源融合调研 + 高度问题（先读这个，见 [Docs/OpenSourceFusion.md](Docs/OpenSourceFusion.md)）**：
+> - ArduPilot Rover：轮式编码器 `EK3_SRC1_VELXY=7`、光流 `=5`，都是**速度观测**；位置由速度积分；
+>   另有 `EK3_FLOW_DELAY`、`FLOW_FXSCALER/FYSCALER`、`FLOW_HGT_OVR`、innovation gate。
+> - PX4：光流是**速度观测**，需下视距离传感器；`SENS_FLOW_SCALE`；PMW3901 工作距离 **80mm~∞**。
+> - **当前离地 61.64mm < 80mm 下限**，很可能是 50cm flow 偏小的根因；先抬高到 ~10cm 复测。
+> - 已把旧 6 状态 EKF 扩展 `mecanum_ekf_update_flow()` + 3σ gate，主机仿真：
+>   两路好时 fused 优于 odom；flow 偏小 20% 时 fused 仍 -123mm/3m（gate 不拒），
+>   flow 偏小 50% 更差；odom 打滑 20%+flow 好时 fused 有帮助但当前 R 权重仍偏 odom；
+>   **flow scale 必须先标定**；HWT101 只有单轴陀螺、无加速度计，缺少独立速度参考。
+> - 当前固件仍是 **odom-only 3 状态 EKF**；6 状态速度 EKF 仅主机仿真/代码，未接入未烧录。
+> - 下一步：用户把光流模块抬高到 10cm → 手持前进30/右移19标定 → 对比 flow 幅值 → 再接入 6 状态融合。
+>
 > **2026-12-31 晚：光流轴标定 + 30cm 首次通过（先读这个）**：
 > - 手持光流计（车不动）：前进 30cm `sum_x=+136, sum_y=+12679` → **forward=+flow_y**；
 >   右移 19cm `sum_x=-4310, sum_y=+284` → **right=-flow_x、left=+flow_x**；两轴正交，**没有 28.5°**。
