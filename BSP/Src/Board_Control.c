@@ -51,18 +51,21 @@
 #define BOARD_CONTROL_PD_KP_POS   0.80f
 #define BOARD_CONTROL_PD_KD_VEL   0.20f
 #define BOARD_CONTROL_PD_KV       0.80f
+// 2026-12-31 1m/s 测试：位置模式加梯形速度前馈（v_ff=sqrt(2*a*rem)，限 max_vx），
+// 否则 P=0.8 在 1m 距离上最大只能到约 0.8m/s。
+#define BOARD_CONTROL_PD_FF_ACCEL_MPS2 0.80f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
-#define BOARD_CONTROL_PD_KP_YAW   10.00f
-#define BOARD_CONTROL_PD_KD_YAW   2.00f
+#define BOARD_CONTROL_PD_KP_YAW   8.00f
+#define BOARD_CONTROL_PD_KD_YAW   2.50f
 #define BOARD_CONTROL_PD_MAX_OMEGA 1.00f
 // PD 死区/滤波/指令斜率（之前只有到位判定 8mm/2°/30mm/s，控制器本身没有死区，
 // 到点后仍按 10*e-2*w 打满，形成 yaw 速率极限环）：位置 6mm、yaw 2°、omega 0.20rad/s；
 // omega 做一阶低通，omega_cmd 每拍最多变化 0.20rad/s（50Hz ≈10rad/s²），避免 bang-bang。
 #define BOARD_CONTROL_PD_DEADBAND_M 0.004f
-#define BOARD_CONTROL_PD_DEADBAND_DEG 2.0f
-#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.20f
-#define BOARD_CONTROL_PD_OMEGA_LPF 0.35f
+#define BOARD_CONTROL_PD_DEADBAND_DEG 0.5f
+#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.05f
+#define BOARD_CONTROL_PD_OMEGA_LPF 0.50f
 #define BOARD_CONTROL_PD_OMEGA_SLEW 0.20f
 // 控制器输出死区（LQR/PD 共用）：位置到点附近仍有 EKF 速度噪声/微小误差时，
 // 不再让 vx/vy 或 omega 抖轮；yaw 死区同 PD：2°且 |omega|<0.2rad/s。
@@ -570,10 +573,26 @@ static void Board_Control_Task(void *arg)
                 float e_by = -sin_y * ex + cos_y * ey;
                 float vx_ref;
                 float vy_ref;
+                float ff_x = 0.0f;
+                float ff_y = 0.0f;
+                const float rem = hypotf(e_bx, e_by);
                 if (fabsf(e_bx) < BOARD_CONTROL_PD_DEADBAND_M) { e_bx = 0.0f; }
                 if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
-                vx_ref = cmd.vx_ff + BOARD_CONTROL_PD_KP_POS * e_bx;
-                vy_ref = cmd.vy_ff + BOARD_CONTROL_PD_KP_POS * e_by;
+                if ((rem > BOARD_CONTROL_PD_DEADBAND_M) && (rem > 0.0f))
+                {
+                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_ACCEL_MPS2 * rem);
+                    if (v_ff > s_lqr.max_vx) { v_ff = s_lqr.max_vx; }
+                    // 2026-12-31：距目标 <100mm 线性收掉前馈，否则近目标仍有 0.1~0.3m/s，
+                    // 速度永远大于 ARRIVE 的 30mm/s，无法进入 TARGET 稳定判定。
+                    if (rem < 0.10f)
+                    {
+                        v_ff *= rem / 0.10f;
+                    }
+                    ff_x = v_ff * (e_bx / rem);
+                    ff_y = v_ff * (e_by / rem);
+                }
+                vx_ref = ff_x + BOARD_CONTROL_PD_KP_POS * e_bx;
+                vy_ref = ff_y + BOARD_CONTROL_PD_KP_POS * e_by;
                 vx_cmd = vx_ref - BOARD_CONTROL_PD_KD_VEL * loc.vx;
                 vy_cmd = vy_ref - BOARD_CONTROL_PD_KD_VEL * loc.vy;
             }

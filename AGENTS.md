@@ -87,6 +87,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **1m/s 梯形前馈首测（21:5x）**：`control move 1000 0 30000`；EKF `wheel mps` 实测约 **0.99m/s**；
+>   2.1s 时 pose 0.997m、error 6/12mm，3.52s 时 error 2/14mm，但 yaw 在 89~96.8° 振荡、w ±0.3~0.67rad/s，
+>   **未进 TARGET**，4.12s 手动 stop（reason=USER）。odom y=1.235m vs EKF 0.998m（高速轮滑可能让 odom 偏大，
+>   需用户实测 1m 实际距离确认）。max curr=733/855/1088/787mA，ID3 vbus 23497mV（静 23521，drop≈24mV），
+>   CAN TEC0，EKF missed=186，flow used=1。原因：yaw/omega 死区 2°/0.2rad/s 形成极限环；位置前馈在
+>   近目标未收掉，速度>30mm/s 进不了到位判定。已改：FF 在 rem<100mm 线性收掉；yaw 死区 0.5°/0.05rad/s、
+>   kp=8/kd=2.5/LPF=0.5；已编译烧录，待清场复测。
+>
 > - **50cm 左移**：实际 49cm；EKF 494，odom 522；flow `sum_x=26786,sum_y=-2548` → 左向仅 403mm（偏小约18%，
 >   需独立 lateral scale≈1.22）；前向漂移：target fwd 8.5、EKF 7.9、odom 1.8、flow 12.4mm，实际 10~20mm；
 >   **EKF 测到约0.8cm不是0**，flow约1.2cm更接近；前向被 odom 拉低，待提高 flow 权重/切 6 状态速度 EKF。
