@@ -121,6 +121,22 @@ CAN1/CAN2 TEC=0，fresh=0F
 - 50cm 时 flow 与 odom 都约 494mm，EKF 不再被拉小，flow 融合**首次在 50cm 与 odom 一致**；
 - 但 `sum_x=4243` 仍有约 7° 横向分量，50cm 后 EKF/odom 的 y 分量 256/259 一致，需用户量实际横向偏移确认。
 
+### 50cm 左移验证（2026-12-31 晚）
+
+```text
+用户实测：左移 49cm
+TARGET 6.646s；target 359,347 yaw-45；pose 353,345；error 6/2mm eyaw-1°
+EKF 494mm（体坐标系 left），odom 522mm
+flow: sum_x=+26786，sum_y=-2548；left=+flow_x 正确
+```
+
+- 按有效高度 15cm：flow 左移 = 403mm，偏小约 18%；EKF 494mm 接近实际 490mm；
+- 体坐标系前向分量：
+  - target fwd 8.5mm，EKF fwd **7.9mm**，odom fwd **1.8mm**，flow fwd **12.4mm**；
+  - 用户观察实际有 1~2cm 前移；**EKF 测到约 0.8cm（不是 0）**，flow 约 1.2cm 更接近，odom 只测到 0.2cm；
+- 结论：左右横向 flow 尺度偏小（约 1.22 倍），需要独立的 `LEFT_SCALE`（类似 ArduPilot 的 FLOW_FX/FYSCALER）；
+  前向漂移 EKF 有测量但被 odom 拉低，可提高 flow 权重/降低 odom 权重或切到 6 状态速度 EKF 再测。
+
 ### 50cm 完整对照（2026-12-31 晚）
 
 | 配置 | 实际 | EKF | odom |
