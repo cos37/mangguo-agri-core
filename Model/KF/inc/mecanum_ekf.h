@@ -84,8 +84,13 @@ typedef struct
     /* 测量噪声方差 */
     float r_wheel_v;
     float r_wheel_omega;
+    float r_flow_v;        /* 光流车体系速度 [vx,vy] 方差 (m/s)^2 */
     float r_gyro_omega;
     float r_gyro_yaw;
+
+    /* 光流新息门限（单位：sigma）；flow_rejects 便于诊断 */
+    float flow_gate;
+    uint32_t flow_rejects;
 } mecanum_ekf_t;
 
 /* --- 机械/运动学 --- */
@@ -120,6 +125,9 @@ void mecanum_ekf_predict(mecanum_ekf_t *ekf, float dt);
 /* 轮速测量：[vx, vy, omega]（m/s, rad/s）。 */
 void mecanum_ekf_update_wheel(mecanum_ekf_t *ekf, float vx, float vy,
                               float omega);
+/* 光流车体系速度测量：[vx, vy]（m/s），带 innovation gate。 */
+void mecanum_ekf_update_flow(mecanum_ekf_t *ekf, float vx, float vy);
+
 /* 陀螺仪测量：omega（rad/s）与 yaw（rad，±π 包裹）。 */
 void mecanum_ekf_update_gyro(mecanum_ekf_t *ekf, float omega, float yaw);
 /* 分步版本：只有 omega 或只有 yaw 时使用。 */

@@ -178,8 +178,11 @@ void mecanum_ekf_init(mecanum_ekf_t *ekf)
     ekf->q_omega = 0.2f;
     ekf->r_wheel_v = 0.05f * 0.05f;
     ekf->r_wheel_omega = 0.10f * 0.10f;
+    ekf->r_flow_v = 0.10f * 0.10f;
     ekf->r_gyro_omega = 0.02f * 0.02f;
     ekf->r_gyro_yaw = 0.02f * 0.02f;
+    ekf->flow_gate = 3.0f;
+    ekf->flow_rejects = 0U;
     mecanum_ekf_reset(ekf, 0.0f);
 }
 
@@ -368,6 +371,40 @@ void mecanum_ekf_update_wheel(mecanum_ekf_t *ekf, float vx, float vy,
     mecanum_ekf_scalar_update(ekf, MECANUM_EKF_VY, vy, ekf->r_wheel_v, 0U);
     mecanum_ekf_scalar_update(ekf, MECANUM_EKF_OMEGA, omega,
                               ekf->r_wheel_omega, 0U);
+}
+
+static uint8_t mecanum_flow_accept(const mecanum_ekf_t *ekf, uint32_t index,
+                                   float meas, float variance)
+{
+    float innov = meas - ekf->x[index];
+    float s = ekf->P[index][index] + variance;
+
+    if (s <= 0.0f)
+    {
+        return 1U;
+    }
+    return ((innov * innov) <= (ekf->flow_gate * ekf->flow_gate) * s) ? 1U : 0U;
+}
+
+void mecanum_ekf_update_flow(mecanum_ekf_t *ekf, float vx, float vy)
+{
+    if (mecanum_flow_accept(ekf, MECANUM_EKF_VX, vx, ekf->r_flow_v) != 0U)
+    {
+        mecanum_ekf_scalar_update(ekf, MECANUM_EKF_VX, vx, ekf->r_flow_v, 0U);
+    }
+    else
+    {
+        ekf->flow_rejects++;
+    }
+
+    if (mecanum_flow_accept(ekf, MECANUM_EKF_VY, vy, ekf->r_flow_v) != 0U)
+    {
+        mecanum_ekf_scalar_update(ekf, MECANUM_EKF_VY, vy, ekf->r_flow_v, 0U);
+    }
+    else
+    {
+        ekf->flow_rejects++;
+    }
 }
 
 void mecanum_ekf_update_gyro_omega(mecanum_ekf_t *ekf, float omega)

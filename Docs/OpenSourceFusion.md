@@ -173,3 +173,30 @@ vx,vy += 过程噪声（随机游走）
 4. 30cm → 50cm → 1.5m 逐级验证。
 
 当前车停、EKF 停、control IDLE、CAN TEC0，未发任何运动命令。
+
+## 6. 主机仿真结果（6 状态速度 EKF）
+
+已把旧 6 状态 EKF（`Model/KF/src/mecanum_ekf.c`）扩展为支持**光流速度观测**：
+
+- `mecanum_ekf_update_flow()`：对车体 `vx/vy` 做观测，带 3σ innovation gate；
+- `r_flow_v=0.10²`、`flow_gate=3.0`；
+- 仿真 `v=0.30m/s`、500 步（10s）、40 次平均，注入不同的 odom/flow 偏差。
+
+结果（最终 x 误差，负值=偏小）：
+
+| 场景 | odom-only | flow-only | fused | flow 拒绝数 |
+|---|---:|---:|---:|---:|
+| 两路都好 | -4.0mm | -0.6mm | -3.1mm | 0 |
+| flow 偏小 20% | -4.0mm | -600.3mm | -123.1mm | 0 |
+| odom 偏小 20%（打滑） | -603.8mm | -0.6mm | -483.0mm | 0 |
+| flow 偏小 50% | -4.0mm | -1499.9mm | -302.9mm | 0 |
+
+解读：
+
+1. **两路都好时**，fused 比 odom-only 好（-3.1 vs -4.0mm），速度融合结构有效；
+2. **flow 有 20% 系统偏小时**，3σ gate 不会拒绝（20% 不是“野值”），fused 仍会被拉小 123mm/3m；**flow 尺度必须先标定**；
+3. **odom 打滑 20%、flow 好时**，fused 比 odom-only 好，但当前 `r_wheel_v=0.05²` 权重仍偏大，提升有限；需要自适应 R/打滑检测；
+4. **flow 偏小 50%** 时 fused 明显变差，说明坏 flow 必须降权/隔离；
+5. 小车只有 HWT101 单轴陀螺，**没有加速度计**；ArduPilot/PX4 能用 IMU 加速度预测速度、识别轮子打滑/flow 异常，我们目前缺少这个独立参考。因此更依赖：**正确的安装高度、标定好的 flow scale、合理的 R 和门限**。
+
+结论：**6 状态速度 EKF 值得做，但不能替代 height/scale 标定**。先解决 6.164cm 低于 PMW3901 80mm 下限的问题，再谈 1+1>2。
