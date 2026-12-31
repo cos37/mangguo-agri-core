@@ -40,6 +40,26 @@ static const mecanum_params_t s_params =
 };
 
 // 轮序统一为 FL, FR, RL, RR；与 Board_Motor 的轮位枚举不同（RR/RL 顺序）。
+// 2026-12-31 手动推车标定：flow 的 (left,forward) 与车体轴有约 28.5° 夹角。
+// 先把 flow 的轴向符号转成车体 (left,forward)，再在车体系旋转 +ROT_DEG 对齐车体 x/y。
+static void Loc_FlowToBody(const lc307_data_t *data, float *fwd, float *left)
+{
+    const float rot = BOARD_FLOW_ROT_DEG * (LOC_PI / 180.0f);
+    const float c = cosf(rot);
+    const float s = sinf(rot);
+    const float f = data->flow_y_rad_s * BOARD_FLOW_FORWARD_SIGN;
+    const float l = data->flow_x_rad_s * BOARD_FLOW_LEFT_SIGN;
+
+    if (fwd != NULL)
+    {
+        *fwd = f * c + l * s;
+    }
+    if (left != NULL)
+    {
+        *left = l * c - f * s;
+    }
+}
+
 static const float s_wheel_sign[4] =
 {
     BOARD_WHEEL_SIGN_FL, BOARD_WHEEL_SIGN_FR,
@@ -301,7 +321,8 @@ static void Loc_Task(void *arg)
 
             /* 光流位置增量观测：x_meas = 本轮起点 + 光流位移（世界系）。
                只有本轮有新帧、valid、年龄合格才更新；否则只用 odom/陀螺仪预测。 */
-            if ((flow_ok != 0U) && (flow_snap.frames != last_flow_frames))
+            if ((BOARD_FLOW_FUSION != 0U) && (flow_ok != 0U) &&
+                (flow_snap.frames != last_flow_frames))
             {
                 float flow_dt = (float)flow_snap.data.timespan_us / 1000000.0f;
                 float fdx;
@@ -310,17 +331,18 @@ static void Loc_Task(void *arg)
                 float sy;
                 float wx;
                 float wy;
+                float fwd;
+                float left;
 
                 if ((flow_dt < 0.005f) || (flow_dt > 0.05f))
                 {
                     flow_dt = dt;
                 }
-                // 2026-12-30 实车：前进时 flow_y 才是大信号、flow_x≈0；
-                // 因此 body forward=+flow_y，body left=-flow_x。
-                fdx = flow_snap.data.flow_y_rad_s * BOARD_FLOW_HEIGHT_M *
-                      BOARD_FLOW_FORWARD_SIGN * BOARD_FLOW_SCALE * flow_dt;
-                fdy = flow_snap.data.flow_x_rad_s * BOARD_FLOW_HEIGHT_M *
-                      BOARD_FLOW_LEFT_SIGN * BOARD_FLOW_SCALE * flow_dt;
+                // 2026-12-31 手动推车：flow 轴与车体轴有约 28.5° 安装夹角，
+                // 先用 Loc_FlowToBody 旋转到车体 (forward,left)，再转到世界系。
+                Loc_FlowToBody(&flow_snap.data, &fwd, &left);
+                fdx = fwd * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE * flow_dt;
+                fdy = left * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE * flow_dt;
                 cy = cosf(ekf.x[MECANUM_POS_EKF_YAW]);
                 sy = sinf(ekf.x[MECANUM_POS_EKF_YAW]);
                 wx = cy * fdx - sy * fdy;
@@ -343,12 +365,14 @@ static void Loc_Task(void *arg)
                     target_vy = body_vy;
                     have_vel = 1U;
                 }
-                else if (flow_ok != 0U)
+                else if ((BOARD_FLOW_FUSION != 0U) && (flow_ok != 0U))
                 {
-                    target_vx = flow_snap.data.flow_y_rad_s * BOARD_FLOW_HEIGHT_M *
-                                BOARD_FLOW_FORWARD_SIGN * BOARD_FLOW_SCALE;
-                    target_vy = flow_snap.data.flow_x_rad_s * BOARD_FLOW_HEIGHT_M *
-                                BOARD_FLOW_LEFT_SIGN * BOARD_FLOW_SCALE;
+                    float fwd;
+                    float left;
+
+                    Loc_FlowToBody(&flow_snap.data, &fwd, &left);
+                    target_vx = fwd * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE;
+                    target_vy = left * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE;
                     have_vel = 1U;
                 }
                 if (have_vel != 0U)

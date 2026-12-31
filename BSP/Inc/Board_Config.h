@@ -102,16 +102,20 @@
 
 // LC307 光流计（USART6 / CN9）2026-12-30 用户实测离地高度 6.164 cm。
 // 光流原始值 flow_x/y 换算：rad/s = raw/200；m = rad/s * height * timespan(s)。
-// 2026-12-30 实车标定：前进时 flow_y 明显为正、flow_x≈0，说明模块轴向是
-//   flow_y = 车体向前(+x)，flow_x = 车体向右；因此 body forward=+flow_y，body left=-flow_x。
-// 如果以后模块旋转 90°，改这两个方向宏；尺度用 BOARD_FLOW_SCALE 微调（1.0=按高度换算）。
+// 2026-12-31 手持光流计标定（模块拿在手里，前进 30cm / 右移 19cm）：
+//   - 前进：sum_x=+136,  sum_y=+12679 → forward = +flow_y；
+//   - 右移：sum_x=-4310, sum_y=+284   → right = -flow_x，left = +flow_x；
+//   - 两个方向基本正交，手持时没有 28.5° 安装角；
+//   - 高度未同步测量，故 magnitude 不用于高度/scale；scale 暂保留手动推车得到的 2.0；
+//   - 若模块装回车上时与手持朝向不同，需要再按车上方向修正 sign/rotation。
 #define BOARD_FLOW_HEIGHT_M     0.06164f
 #define BOARD_FLOW_FORWARD_SIGN 1.0f
-#define BOARD_FLOW_LEFT_SIGN    -1.0f
-// 2026-12-30 标定：
-//   - 1.5m 直线实车：实际约 2060mm，odom≈2030mm，EKF(scale=2.1)≈1490mm -> flow 仍偏小；
-//   - 按 2060/1490 修正：2.1 * 1.38 ≈ 2.9。先固定 2.9，后续可做在线/长直线标定。
-#define BOARD_FLOW_SCALE        2.9f
+#define BOARD_FLOW_LEFT_SIGN    1.0f
+#define BOARD_FLOW_SCALE        2.0f
+#define BOARD_FLOW_ROT_DEG       0.0f
+// 2026-12-31 20:xx：odom-only 30cm 已 TARGET（EKF/odom 一致），现在重新启用 flow 位置观测，
+// 验证手持标定后的 forward=+y / left=+x 是否不再把 EKF 拉偏；若仍不对，回到 0 只用 odom。
+#define BOARD_FLOW_FUSION        1U
 // 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
 #define BOARD_FLOW_MAX_AGE_MS   80U
 
