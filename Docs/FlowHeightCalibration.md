@@ -94,3 +94,18 @@ CAN1/CAN2: TEC=0；fresh=0F；flow ok/used=1；invalid=21/1353
   - CAN TEC0、fresh0F、flow 仅监视 `used=0`。
 - 结论：**当前 control 用 odom-only 可靠（30cm/50cm 均通过）**；flow 融合在 50cm 会把 EKF 拉小，需先采集“50cm 运动中的 flow raw + odom 增量”再拟合尺度/时序，不能直接再调 scale。
 - 当前固件 `BOARD_FLOW_FUSION=0`，已烧录。
+
+### 50cm 完整对照（2026-12-31 晚）
+
+| 配置 | 实际 | EKF | odom |
+|---|---:|---:|---:|
+| flow 开，scale=2.0 | 650mm | 496mm | 656mm |
+| flow 关（odom-only） | **500mm** | **493mm** | **493mm** |
+| flow 开，scale=4.6 | **600mm** | 494mm | 594mm |
+
+- 用户确认：第一次（odom-only）实际 **50cm**，第二次（scale=4.6）实际 **60cm**；
+- 两次 flow 开都使 EKF 停在约 495mm，而 odom 与实际接近（656/650、594/600）；
+- 说明 flow 在 50cm 运动中的累计位移仍明显偏小（约 15~25%），**不是符号/轴向问题**（方向已对）；
+- 目前结论：**control 用 odom-only**；flow 仅监视。下一步要在 flow-on 运行中同步记录
+  flow raw 与 odom/实际，分析是 flow 丢帧/时序、速度相关尺度变化还是地面纹理/光照影响；
+  在未查清前不再改 scale 或启用 flow 融合。

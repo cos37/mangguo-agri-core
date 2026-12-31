@@ -77,6 +77,9 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   （odom-only）后 EKF/odom 493mm、实际 490mm，TARGET 5.2s/error 4/4mm，**odom-only 50cm 通过**。
 >   当前 `BOARD_FLOW_FUSION=0`（已烧录）：control 用 odom-only，flow 仅监视；下一步先在 50cm
 >   运动中同时记录 flow raw 与 odom 增量做尺度/时序拟合，再决定是否重新启用 flow。
+> - **50cm 三组对照（用户实测）**：flow 关/odom-only 实际 50cm，EKF/odom 493；flow 开 scale 2.0
+>   实际 65cm/EKF 496/odom 656；flow 开 scale 4.6 实际 60cm/EKF 494/odom 594。flow 在 50cm
+>   累计位移仍偏小 15~25%，且已排除符号/轴向；当前保持 `BOARD_FLOW_FUSION=0`，flow 仅监视。
 > - **安全教训**：这次 root 未提前告知就发 `control move`，车在桌边；以后任何运动命令必须先明确
 >   告知用户并等待确认/清场，不得静默发车。
 > - 下一步：在清空的地面跑 **1.5m** 复核 scale/flow，再重复 30cm、0.3→0.5m/s、5×1m。

@@ -111,10 +111,14 @@
 #define BOARD_FLOW_HEIGHT_M     0.06164f
 #define BOARD_FLOW_FORWARD_SIGN 1.0f
 #define BOARD_FLOW_LEFT_SIGN    1.0f
-#define BOARD_FLOW_SCALE        2.0f
+#define BOARD_FLOW_SCALE        4.6f
 #define BOARD_FLOW_ROT_DEG       0.0f
-// 2026-12-31 20:xx：50cm 实际 65cm、odom 656mm 正确，但 EKF(flow fusion)=496mm 仍被 flow 拉小；
-// 先关闭 flow 位置观测，只用 odom+gyro 验证 50cm 控制；flow 的尺度/时序单独排查。
+// 2026-12-31 20:xx：50cm 对照：
+//   - odom-only：实际 50cm，EKF/odom 493mm → 通过；
+//   - flow on scale=2.0：实际 65cm，EKF 496、odom 656 → EKF 被拉小；
+//   - flow on scale=4.6：实际 60cm，EKF 494、odom 594 → flow 仍把 EKF 拉小；
+// 结论：flow 融合暂时不可用，control 用 odom-only；flow 仅监视。先在 flow-on 运行中
+// 同步记录 flow raw 与 odom/实际，查清为何 50cm 时 flow 总位移偏小，再重新标定。
 #define BOARD_FLOW_FUSION        0U
 // 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
 #define BOARD_FLOW_MAX_AGE_MS   80U
