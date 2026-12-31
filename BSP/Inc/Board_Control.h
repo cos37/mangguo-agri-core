@@ -68,6 +68,10 @@ typedef struct
     uint16_t loop_ms;
     uint16_t loop_max_ms;
     float omega_filt;
+    // 摆动指标：车体系横向误差、yaw 误差、角速度的本次运动峰值，用于 PD/LQR A/B。
+    float max_lat_err;
+    float max_yaw_err;
+    float max_omega;
 } Board_Control_Status_t;
 
 // 最近的定位判定，按控制任务实际读取顺序保存。停止后保留，下一次命令继续滚动。

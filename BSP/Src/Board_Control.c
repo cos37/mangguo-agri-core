@@ -108,6 +108,9 @@ static float s_last_omega_cmd;
 static uint32_t s_loop_last_tick;
 static uint16_t s_loop_ms;
 static uint16_t s_loop_max_ms;
+static float s_max_lat_err;
+static float s_max_yaw_err;
+static float s_max_omega;
 
 static void Board_Control_Task(void *arg);
 
@@ -308,6 +311,9 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_loop_last_tick = 0U;
     s_loop_ms = 0U;
     s_loop_max_ms = 0U;
+    s_max_lat_err = 0.0f;
+    s_max_yaw_err = 0.0f;
+    s_max_omega = 0.0f;
     return BOARD_CONTROL_OK;
 }
 
@@ -654,17 +660,45 @@ static void Board_Control_Task(void *arg)
                 s_last_omega_cmd = omega_cmd;
             }
         }
-        else if (mecanum_lqr_step(&s_lqr,
-                                  (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
-                                      ? MECANUM_LQR_MODE_VELOCITY
-                                      : MECANUM_LQR_MODE_POSITION,
-                                  cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
-                                  cmd.vx_ff, cmd.vy_ff,
-                                  &pose, loc.vx, loc.vy, loc.omega,
-                                  &vx_cmd, &vy_cmd, &omega_cmd) != 0)
+        else
         {
-            Board_Control_Abort(BOARD_CONTROL_REASON_LQR);
-            continue;
+            // LQR 位置模式与 PD 共用同一梯形速度前馈，保证 1m/s A/B 对比公平。
+            float lqr_ff_x = cmd.vx_ff;
+            float lqr_ff_y = cmd.vy_ff;
+            if (cmd.mode == BOARD_CONTROL_MODE_POSITION)
+            {
+                const float cos_y = cosf(loc.yaw);
+                const float sin_y = sinf(loc.yaw);
+                const float ex = cmd.x_ref - loc.x;
+                const float ey = cmd.y_ref - loc.y;
+                float e_bx = cos_y * ex + sin_y * ey;
+                float e_by = -sin_y * ex + cos_y * ey;
+                const float rem = hypotf(e_bx, e_by);
+                if (fabsf(e_bx) < BOARD_CONTROL_PD_DEADBAND_M) { e_bx = 0.0f; }
+                if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
+                lqr_ff_x = 0.0f;
+                lqr_ff_y = 0.0f;
+                if ((rem > BOARD_CONTROL_PD_DEADBAND_M) && (rem > 0.0f))
+                {
+                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_ACCEL_MPS2 * rem);
+                    if (v_ff > s_lqr.max_vx) { v_ff = s_lqr.max_vx; }
+                    if (rem < 0.10f) { v_ff *= rem / 0.10f; }
+                    lqr_ff_x = v_ff * (e_bx / rem);
+                    lqr_ff_y = v_ff * (e_by / rem);
+                }
+            }
+            if (mecanum_lqr_step(&s_lqr,
+                                 (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
+                                     ? MECANUM_LQR_MODE_VELOCITY
+                                     : MECANUM_LQR_MODE_POSITION,
+                                 cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
+                                 lqr_ff_x, lqr_ff_y,
+                                 &pose, loc.vx, loc.vy, loc.omega,
+                                 &vx_cmd, &vy_cmd, &omega_cmd) != 0)
+            {
+                Board_Control_Abort(BOARD_CONTROL_REASON_LQR);
+                continue;
+            }
         }
 
         {
@@ -767,6 +801,22 @@ static void Board_Control_Task(void *arg)
         s_status.loop_ms = s_loop_ms;
         s_status.loop_max_ms = s_loop_max_ms;
         s_status.omega_filt = s_omega_filt;
+        {
+            const float cos_y = cosf(loc.yaw);
+            const float sin_y = sinf(loc.yaw);
+            const float ex = cmd.x_ref - loc.x;
+            const float ey = cmd.y_ref - loc.y;
+            const float e_by = -sin_y * ex + cos_y * ey;
+            const float yaw_err_abs =
+                fabsf(Board_Control_Wrap(cmd.yaw_ref - loc.yaw));
+            const float omega_abs = fabsf(loc.omega);
+            if (fabsf(e_by) > s_max_lat_err) { s_max_lat_err = fabsf(e_by); }
+            if (yaw_err_abs > s_max_yaw_err) { s_max_yaw_err = yaw_err_abs; }
+            if (omega_abs > s_max_omega) { s_max_omega = omega_abs; }
+        }
+        s_status.max_lat_err = s_max_lat_err;
+        s_status.max_yaw_err = s_max_yaw_err;
+        s_status.max_omega = s_max_omega;
         Board_Control_Unlock();
 
         if ((cmd.timeout_ms > 0U) && (elapsed >= cmd.timeout_ms))

@@ -121,6 +121,10 @@ static void ShellControl_Status(Shell *shell)
     shellPrint(shell, "ctrl:   loop=%ums max=%ums omega_filt=%ldmrad/s\r\n",
                (unsigned)s.loop_ms, (unsigned)s.loop_max_ms,
                (long)(s.omega_filt * 1000.0f));
+    shellPrint(shell, "sway:   max|lat|=%ldmm max|eyaw|=%lddeg max|omega|=%ldmrad/s\r\n",
+               (long)(s.max_lat_err * 1000.0f),
+               (long)(s.max_yaw_err * 57.29578f),
+               (long)(s.max_omega * 1000.0f));
 }
 
 static void ShellControl_Trace(Shell *shell)

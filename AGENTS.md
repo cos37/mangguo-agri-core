@@ -87,6 +87,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD/LQR A/B 准备（22:2x）**：实际 100.3cm 正常但有左右摆；LQR 可能改善 yaw/速度耦合型摆动，不保证根治机械侧滑。
+>   已加 `sway: max|lat|/max|eyaw|/max|omega|` 峰值指标；LQR 位置模式复用同一梯形速度前馈（`rem<100mm` 收），
+>   `control mode lqr|pd` 可切换；flow 暂关；已烧录。待车放回起点、清场后做 A/B。
+>
 > - **1m/s odom-only 复测（22:xx，用户确认电池 24V）**：`TARGET`，elapsed **3018ms**；control **loop=20ms/max=20ms**
 >   （50Hz 正常）；target 722,-691，EKF 723,-688，odom 718,-708；error 0/2mm、eyaw -1°；max curr
 >   841/719/692/771mA；CAN TEC0，missed137，flow 关闭 used=0；30.466V 未复现（motor query 3 返回 0）；
