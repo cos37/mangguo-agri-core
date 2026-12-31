@@ -34,13 +34,13 @@
 #define BOARD_CONTROL_SETTLE_MS    300U
 #define BOARD_CONTROL_WHEEL_LOST_ABORT_MS 500U
 #define BOARD_CONTROL_MAX_MOVE_M   3.0f
-// 临时降速验证：0.5m/s 运动时 TEC 升高/EKF 丢拍，先降到 0.3m/s 确认 PD+EKF 闭环与 TEC。
-#define BOARD_CONTROL_MAX_VEL_MPS  0.3f
+// 2026-12-31 高速测试：临时提高到 1.0m/s（最终仍按 0.5m/s 目标）；先确认电压/电流/CAN。
+#define BOARD_CONTROL_MAX_VEL_MPS  1.0f
 // 单轮电机上限 600rpm（Board_Motor 硬限制）；合成运动时四轮可能超限，
 // 控制层按比例缩放四轮指令，而不是让 Board_Motor 直接报错中止。
 // 0.5m/s 车体速度 → 轮端 124rpm → 电机 642rpm；750rpm 时 yaw 纠偏余量不足（1m 直行漂 21°），
 // 提到 900rpm（轮端 0.7m/s）作为 0.5m/s 的纠偏/叠加余量。
-#define BOARD_CONTROL_MAX_MOTOR_RPM 800.0f
+#define BOARD_CONTROL_MAX_MOTOR_RPM 1500.0f
 
 // 简单 PD+前馈（先验证 EKF；不使用 LQR）：
 // - 位置模式：车体系位置 P 生成 v_base，v_cmd = v_base - kd_v * v_actual；
@@ -337,8 +337,8 @@ void Board_Control_Init(void)
     s_lqr.k[2][3] = 1.9706708f;
     s_lqr.kp_x = 1.0f;
     s_lqr.kp_y = 1.0f;
-    s_lqr.max_vx = 0.30f;
-    s_lqr.max_vy = 0.30f;
+    s_lqr.max_vx = 1.00f;
+    s_lqr.max_vy = 1.00f;
     // 0.5m/s 时给 yaw 留轮速余量：max_omega 从 1.5 降到 1.0 rad/s（差速 ±0.105m/s），
     // 前进 0.5 + yaw 0.105 = 0.605m/s → 约 776rpm，低于 800rpm 上限，避免缩放削 yaw。
     s_lqr.max_omega = 1.0f;

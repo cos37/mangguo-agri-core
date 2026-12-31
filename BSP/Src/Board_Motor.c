@@ -9,7 +9,7 @@
 #include <string.h>
 
 // 支持 0.5m/s 车体速度（约 642 电机 rpm）+ yaw 纠偏，留余量；供电板已升级。
-#define BOARD_MOTOR_MAX_RPM       800.0f
+#define BOARD_MOTOR_MAX_RPM       1500.0f
 #define BOARD_MOTOR_ACK_MS        50U
 #define BOARD_MOTOR_ACK_RETRY     3U
 // 指令应答（Emm42 action ACK，非 CAN 链路 ACK）可选掩码：用户为降低高优先级电机

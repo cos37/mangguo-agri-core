@@ -81,6 +81,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   按 `raw/10000×height`，有效高度≈15cm 时 flow≈293mm，故暂设 `HEIGHT=0.15, SCALE=1.0, ROT=7.2, FUSION=1`；
 >   50cm flow on：TARGET 6.3s，error 3/5mm，EKF 421,256 / odom 421,259，flow `sum=4243,32471`，used=1，
 >   **首次 EKF/odom/flow 在 50cm 一致**；30→50cm flow 比 1.66 vs odom 1.68，线性良好。需用户量实际横向偏移。
+> - **1m/s 首测（21:xx）**：`control move 1000 0 30000`；因 PD 只有位置 P=0.8，cmd 仅约111mm/s，
+>   2.8s 时 EKF 0.88m、error 170mm，未 TARGET（手动 stop）；max curr=752/917/707/807mA，
+>   ID3 vbus 23393mV（静 23521，drop≈128mV），CAN TEC0，flow used=1，EKF missed=155，
+>   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
+>   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
+>
 > - **50cm 左移**：实际 49cm；EKF 494，odom 522；flow `sum_x=26786,sum_y=-2548` → 左向仅 403mm（偏小约18%，
 >   需独立 lateral scale≈1.22）；前向漂移：target fwd 8.5、EKF 7.9、odom 1.8、flow 12.4mm，实际 10~20mm；
 >   **EKF 测到约0.8cm不是0**，flow约1.2cm更接近；前向被 odom 拉低，待提高 flow 权重/切 6 状态速度 EKF。
