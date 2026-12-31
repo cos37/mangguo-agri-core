@@ -77,6 +77,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   **flow scale 必须先标定**；HWT101 只有单轴陀螺、无加速度计，缺少独立速度参考。
 > - 当前固件仍是 **odom-only 3 状态 EKF**；6 状态速度 EKF 仅主机仿真/代码，未接入未烧录。
 > - 下一步：用户把光流模块抬高到 10cm → 手持前进30/右移19标定 → 对比 flow 幅值 → 再接入 6 状态融合。
+> - **抬高后标定（已做）**：odom-only 30cm：odom 294mm，flow `sum_x=2471, sum_y=19518`，方向角 7.2°；
+>   按 `raw/10000×height`，有效高度≈15cm 时 flow≈293mm，故暂设 `HEIGHT=0.15, SCALE=1.0, ROT=7.2, FUSION=1`；
+>   50cm flow on：TARGET 6.3s，error 3/5mm，EKF 421,256 / odom 421,259，flow `sum=4243,32471`，used=1，
+>   **首次 EKF/odom/flow 在 50cm 一致**；30→50cm flow 比 1.66 vs odom 1.68，线性良好。需用户量实际横向偏移。
 >
 > **2026-12-31 晚：光流轴标定 + 30cm 首次通过（先读这个）**：
 > - 手持光流计（车不动）：前进 30cm `sum_x=+136, sum_y=+12679` → **forward=+flow_y**；

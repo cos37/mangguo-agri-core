@@ -95,6 +95,32 @@ CAN1/CAN2: TEC=0；fresh=0F；flow ok/used=1；invalid=21/1353
 - 结论：**当前 control 用 odom-only 可靠（30cm/50cm 均通过）**；flow 融合在 50cm 会把 EKF 拉小，需先采集“50cm 运动中的 flow raw + odom 增量”再拟合尺度/时序，不能直接再调 scale。
 - 当前固件 `BOARD_FLOW_FUSION=0`，已烧录。
 
+### 抬高光流后重新标定 + 50cm 验证（2026-12-31 晚）
+
+用户把光流抬高后，用 **odom-only** 跑 30cm 同时记录 flow 原始数据：
+
+```text
+odom=294mm，EKF=295mm
+flow: sum_x=+2471，sum_y=+19518，|sum|=19674，方向角≈+7.2°
+```
+
+- 按手册 `raw/10000 × height`，若有效高度约 15cm：`19518/10000×150≈293mm`，与 odom 294mm 几乎一致；
+- 相比 6.164cm 时（50cm 只有 7442），flow 每米幅值提高约 4.4 倍 → **高度低于 PMW3901 80mm 下限的判断成立**；
+- 暂设：`HEIGHT=0.150m`、`SCALE=1.0`、`ROT=7.2°`、`FUSION=1`，重新启用 flow。
+
+50cm 验证（flow on）：
+
+```text
+TARGET 6.327s；target 424,263 yaw31；pose 421,257；error 3/5mm
+EKF: 421,256 yaw31.4；odom: 421,259 yaw31.3   ← EKF 与 odom 基本重合
+flow: sum_x=4243，sum_y=32471，used=1，invalid=0，q=245
+CAN1/CAN2 TEC=0，fresh=0F
+```
+
+- flow 30→50cm 的 `sum_y` 比 19518→32471 = 1.66；odom 294→494 = 1.68，**线性良好**；
+- 50cm 时 flow 与 odom 都约 494mm，EKF 不再被拉小，flow 融合**首次在 50cm 与 odom 一致**；
+- 但 `sum_x=4243` 仍有约 7° 横向分量，50cm 后 EKF/odom 的 y 分量 256/259 一致，需用户量实际横向偏移确认。
+
 ### 50cm 完整对照（2026-12-31 晚）
 
 | 配置 | 实际 | EKF | odom |

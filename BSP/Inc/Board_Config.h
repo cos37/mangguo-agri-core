@@ -108,18 +108,17 @@
 //   - 两个方向基本正交，手持时没有 28.5° 安装角；
 //   - 高度未同步测量，故 magnitude 不用于高度/scale；scale 暂保留手动推车得到的 2.0；
 //   - 若模块装回车上时与手持朝向不同，需要再按车上方向修正 sign/rotation。
-#define BOARD_FLOW_HEIGHT_M     0.06164f
+// 2026-12-31 抬高光流后 odom-only 30cm 标定：
+//   odom=294mm；flow sum_y=19518, sum_x=2471（方向角约 +7.2°）。
+//   按手册 raw/10000*height，等效高度约 15cm 时 flow 位移≈294mm，scale≈1.0。
+//   （若实际量得 10cm，则 height=0.10、scale=1.5；两者乘积等效。）
+#define BOARD_FLOW_HEIGHT_M     0.150f
 #define BOARD_FLOW_FORWARD_SIGN 1.0f
 #define BOARD_FLOW_LEFT_SIGN    1.0f
-#define BOARD_FLOW_SCALE        4.6f
-#define BOARD_FLOW_ROT_DEG       0.0f
-// 2026-12-31 20:xx：50cm 对照：
-//   - odom-only：实际 50cm，EKF/odom 493mm → 通过；
-//   - flow on scale=2.0：实际 65cm，EKF 496、odom 656 → EKF 被拉小；
-//   - flow on scale=4.6：实际 60cm，EKF 494、odom 594 → flow 仍把 EKF 拉小；
-// 结论：flow 融合暂时不可用，control 用 odom-only；flow 仅监视。先在 flow-on 运行中
-// 同步记录 flow raw 与 odom/实际，查清为何 50cm 时 flow 总位移偏小，再重新标定。
-#define BOARD_FLOW_FUSION        0U
+#define BOARD_FLOW_SCALE        1.0f
+#define BOARD_FLOW_ROT_DEG       7.2f
+// 重新启用 flow 融合，跑 50cm 验证 EKF 是否跟随 odom。
+#define BOARD_FLOW_FUSION        1U
 // 光流帧年龄超过此值不作为位置观测（光流 50Hz；80ms 约 4 帧）。
 #define BOARD_FLOW_MAX_AGE_MS   80U
 
