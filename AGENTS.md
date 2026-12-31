@@ -66,6 +66,17 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2026-12-31 晚：光流轴标定 + 30cm 首次通过（先读这个）**：
+> - 手持光流计（车不动）：前进 30cm `sum_x=+136, sum_y=+12679` → **forward=+flow_y**；
+>   右移 19cm `sum_x=-4310, sum_y=+284` → **right=-flow_x、left=+flow_x**；两轴正交，**没有 28.5°**。
+> - 配置：`FORWARD_SIGN=+1`、`LEFT_SIGN=+1`、`ROT_DEG=0`、`SCALE=2.0`、`FUSION=1`。
+> - 30cm 验证：TARGET 4.995s；target `-286,-88`；EKF `-280,-86`；odom `-284,-86`；
+>   error 6/0mm；yaw 保持；CAN 两路 TEC0；fresh0F；flow used=1。
+> - 用户实测：**实际 30cm 正确、没有滑移、没有横向偏移**；车放在桌子边缘也没掉。
+> - **安全教训**：这次 root 未提前告知就发 `control move`，车在桌边；以后任何运动命令必须先明确
+>   告知用户并等待确认/清场，不得静默发车。
+> - 下一步：在清空的地面跑 **1.5m** 复核 scale/flow，再重复 30cm、0.3→0.5m/s、5×1m。
+>
 > **2026-12-31 上午：Shell 整壳无回显根因已定位并修复（先读这个）**：
 > - 复现：EKF 运行时连续 `help`/`ekf status`/`flow status` 压测，第 6 轮左右整壳无回显。
 >   SWD 读到：PC 在 Idle，`USART1 SR=0xF8`（ORE+RXNE+IDLE）、`CR1=0x200C`

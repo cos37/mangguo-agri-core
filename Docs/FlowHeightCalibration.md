@@ -53,3 +53,32 @@
 - 手动推车后 `imu status` 原始 `yaw=-130.1°`，而 EKF 停之前是 `73.6°`（按 -1 符号对应 raw -73.6°），差约 56°；
 - 但推车后用户确认最终朝向与初始一致，且 30cm 运行中 EKF gyro yaw 与 target 基本一致；
 - 该 56° 差异发生在 EKF 停用/手推期间，需确认是车被重摆、HWT101 漂移还是安装/轴向问题；**30cm 控制运行中的 yaw 保持本身是好的**。
+
+### 手持标定（最终确认，2026-12-31 晚）
+
+用户把光流计拿在手里（车不动），分两次平移：
+
+```text
+前进 30cm：sum_x=+136,  sum_y=+12679   → forward = +flow_y
+右移 19cm：sum_x=-4310, sum_y=+284     → right = -flow_x，left = +flow_x
+```
+
+- 两轴基本正交，手持时**没有 28.5° 夹角**；
+- 之前推车看到的 28.5° 是当时推车方向/安装姿态造成的误判；
+- 配置改为：`FORWARD_SIGN=+1`、`LEFT_SIGN=+1`、`ROT_DEG=0`、`SCALE=2.0`、`FUSION=1`。
+
+### 30cm 验证（手持标定后）
+
+```text
+target: x=-286mm y=-88mm yaw=-162deg
+pose:   x=-279mm y=-87mm yaw=-162deg
+error:  ex=-6mm ey=0mm eyaw=0deg
+TARGET 4.995s
+EKF:  x=-280mm y=-86mm
+odom: x=-284mm y=-86mm
+CAN1/CAN2: TEC=0；fresh=0F；flow ok/used=1；invalid=21/1353
+```
+
+用户实测：**实际 30cm 正确，没有滑移，没有横向偏移**；车当时放在桌子边缘，横向偏一点就会掉下去，但小车安全停在原位。**30cm 首次通过。**
+
+> 安全备注：这次 root 没提前告知就发了 `control move`，车在桌边；以后任何运动命令必须先明确告知用户并等待确认/清场。
