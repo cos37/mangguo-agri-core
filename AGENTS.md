@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **横向 1cm 死区 A/B（2027-01-01 18:8x）**：F1 1.847s/lat26/eyaw3/omega1035；F2 2.562s/lat37/eyaw6/omega942；
+>   F3 2.553s/lat79/eyaw5/omega1056；B1 3.183s/lat65、B2 3.150s/lat31；TEC=21/43/25（post 0），missed=84/115/228。
+>   3 次前进平均 lat≈47mm（无死区那次均值约 76mm）、TARGET 均值≈2.32s（无死区≈3.28s）、TEC 更低；
+>   但 F3 仍 79mm，n=3 不足以定论；100Hz/flow 未改。当前默认 PD，安全。
+>
 > - **横向 1cm 巡航死区（2027-01-01 18:7x）**：用户提议横向 PD + 1cm 死区；已实现：
 >   `rem<0.10m` 用 4mm、`rem>=0.10m` 用 10mm；TARGET 仍 8mm/2°/30mm/s，保证近目标收敛。
 >   已编译烧录，待清场 A/B。**100Hz 与 flow 融合暂未改**：高速 flow 欠计约 20%
