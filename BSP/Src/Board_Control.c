@@ -417,6 +417,8 @@ void Board_Control_Init(void)
     memset(&s_status, 0, sizeof(s_status));
     s_cmd.mode = BOARD_CONTROL_MODE_IDLE;
     s_status.reason = (uint8_t)BOARD_CONTROL_REASON_NONE;
+    // 复位后未启动任何动作时也显示真实默认控制器（s_use_pd=1 为 PD+FF）。
+    s_status.controller = (s_use_pd != 0U) ? 1U : 0U;
     s_ready = 1U;
 
     result = xTaskCreate(Board_Control_Task, "ctrl", BOARD_CONTROL_TASK_STACK,

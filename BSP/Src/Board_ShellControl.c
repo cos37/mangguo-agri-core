@@ -92,6 +92,70 @@ static const char *ShellControl_ReasonName(uint8_t reason)
     }
 }
 
+static const char *ShellControl_ShapeName(uint8_t shape)
+{
+    switch ((Board_Shape_t)shape)
+    {
+        case BOARD_SHAPE_RECT:
+            return "rect";
+        case BOARD_SHAPE_STAR:
+            return "star";
+        case BOARD_SHAPE_HEART:
+            return "heart";
+        case BOARD_SHAPE_SQUARE:
+        default:
+            return "square";
+    }
+}
+
+static void ShellControl_ShapeHelp(Shell *shell)
+{
+    shellPrint(shell,
+               "usage: control shape rect [w_mm 200..2000] [h_mm 200..2000] [leg_ms 2000..120000]\r\n");
+    shellPrint(shell,
+               "       control shape star [diam_mm 300..1600] [leg_ms 2000..120000]  (五角星, 起点=左下顶点)\r\n");
+    shellPrint(shell,
+               "       control shape heart [width_mm 300..1600] [leg_ms 2000..120000] (起点=下尖)\r\n");
+    shellPrint(shell,
+               "       control shape status | stop; 起点=当前位姿, +x=当前前方, +y=当前左方\r\n");
+    shellPrint(shell,
+               "       defaults: rect 1000x600, star/heart 800; leg_ms=30000\r\n");
+}
+
+static int ShellControl_ShapeStart(Shell *shell, Board_Shape_t shape, const char *name,
+                                   long a_mm, long b_mm, long leg_ms)
+{
+    int rc = Board_ControlTest_StartShape(shape, (float)a_mm / 1000.0f,
+                                          (float)b_mm / 1000.0f, (uint32_t)leg_ms);
+
+    if (rc == 0)
+    {
+        shellPrint(shell,
+                   "control shape: STARTED %s a=%ldmm b=%ldmm leg_timeout=%ldms\r\n",
+                   name, a_mm, b_mm, leg_ms);
+        shellPrint(shell,
+                   "control shape: poll 'control shape status' (or 'control test status'); stop with 'control shape stop'\r\n");
+        return 0;
+    }
+    if (rc == -1)
+    {
+        shellPrint(shell, "control shape: already running or control active\r\n");
+    }
+    else if (rc == -2)
+    {
+        shellPrint(shell, "control shape: EKF disabled; run 'ekf start'\r\n");
+    }
+    else if (rc == -3)
+    {
+        shellPrint(shell, "control shape: task create failed (heap?)\r\n");
+    }
+    else
+    {
+        shellPrint(shell, "control shape: bad argument/range\r\n");
+    }
+    return -1;
+}
+
 static void ShellControl_Status(Shell *shell)
 {
     Board_Control_Status_t s;
@@ -170,14 +234,20 @@ static void ShellControl_TestStatus(Shell *shell)
         shellPrint(shell, "control test: no result\r\n");
         return;
     }
-    shellPrint(shell,
-               "test: active=%u done=%u failed=%u loop=%u/%u leg=%u/4 legs=%u elapsed=%lums\r\n",
-               (unsigned)r.active, (unsigned)r.done, (unsigned)r.failed,
-               (unsigned)r.loops_done, (unsigned)r.loops_total,
-               (unsigned)(r.leg + 1U), (unsigned)r.legs_done,
-               (unsigned long)r.elapsed_ms);
-    shellPrint(shell, "config: dist=%ldmm leg_timeout=%lums\r\n",
-               (long)(r.distance_m * 1000.0f), (unsigned long)r.leg_timeout_ms);
+    {
+        uint8_t legs_total = (r.legs_total != 0U) ? r.legs_total : 4U;
+
+        shellPrint(shell,
+                   "test: active=%u done=%u failed=%u loop=%u/%u leg=%u/%u legs=%u elapsed=%lums\r\n",
+                   (unsigned)r.active, (unsigned)r.done, (unsigned)r.failed,
+                   (unsigned)r.loops_done, (unsigned)r.loops_total,
+                   (unsigned)(r.leg + 1U), (unsigned)legs_total,
+                   (unsigned)r.legs_done, (unsigned long)r.elapsed_ms);
+    }
+    shellPrint(shell, "config: shape=%s a=%ldmm b=%ldmm leg_timeout=%lums\r\n",
+               ShellControl_ShapeName(r.shape),
+               (long)(r.size_a_m * 1000.0f), (long)(r.size_b_m * 1000.0f),
+               (unsigned long)r.leg_timeout_ms);
     shellPrint(shell, "start: x=%ldmm y=%ldmm yaw=%lddeg\r\n",
                (long)(r.start_x * 1000.0f), (long)(r.start_y * 1000.0f),
                (long)(r.start_yaw * 57.29578f));
@@ -297,6 +367,10 @@ static int Shell_CmdControl(int argc, char **argv)
         shellPrint(shell,
                    "control status | trace | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
                    "vel <vx_mm_s> <vy_mm_s> [ms]\r\n");
+        shellPrint(shell,
+                   "control test [loops] [dist_mm] [leg_ms] | test status|stop\r\n");
+        shellPrint(shell,
+                   "control shape rect|star|heart ... | shape status|stop\r\n");
         return 0;
     }
     verb = argv[1];
@@ -313,7 +387,7 @@ static int Shell_CmdControl(int argc, char **argv)
     }
     if (strcmp(verb, "stop") == 0)
     {
-        Board_Control_Stop();
+        Board_ControlTest_Stop();
         shellPrint(shell, "control: STOP sent; motors disabled\r\n");
         return 0;
     }
@@ -427,6 +501,75 @@ static int Shell_CmdControl(int argc, char **argv)
         }
         return ShellControl_TestStart(shell, loops, dist_mm, leg_ms);
     }
+    if (strcmp(verb, "shape") == 0)
+    {
+        const char *shape_name;
+        long a;
+        long b;
+        long timeout;
+
+        if (argc < 3)
+        {
+            ShellControl_ShapeHelp(shell);
+            return 0;
+        }
+        shape_name = argv[2];
+        if (strcmp(shape_name, "status") == 0)
+        {
+            ShellControl_TestStatus(shell);
+            return 0;
+        }
+        if (strcmp(shape_name, "stop") == 0)
+        {
+            Board_ControlTest_Stop();
+            shellPrint(shell, "control shape: STOP requested\r\n");
+            return 0;
+        }
+        if (strcmp(shape_name, "rect") == 0)
+        {
+            a = 1000;
+            b = 600;
+            timeout = 30000;
+            if (((argc >= 4) && (ShellControl_ParseLong(argv[3], &a) != 0)) ||
+                ((argc >= 5) && (ShellControl_ParseLong(argv[4], &b) != 0)) ||
+                ((argc >= 6) && (ShellControl_ParseLong(argv[5], &timeout) != 0)))
+            {
+                shellPrint(shell, "control shape rect: bad argument\r\n");
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            if ((a < 200) || (a > 2000) || (b < 200) || (b > 2000) ||
+                (timeout < 2000) || (timeout > 120000))
+            {
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            return ShellControl_ShapeStart(shell, BOARD_SHAPE_RECT, "rect", a, b, timeout);
+        }
+        if ((strcmp(shape_name, "star") == 0) || (strcmp(shape_name, "heart") == 0))
+        {
+            Board_Shape_t shape;
+
+            a = 800;
+            timeout = 30000;
+            if (((argc >= 4) && (ShellControl_ParseLong(argv[3], &a) != 0)) ||
+                ((argc >= 5) && (ShellControl_ParseLong(argv[4], &timeout) != 0)))
+            {
+                shellPrint(shell, "control shape %s: bad argument\r\n", shape_name);
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            if ((a < 300) || (a > 1600) || (timeout < 2000) || (timeout > 120000))
+            {
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            shape = (strcmp(shape_name, "star") == 0) ? BOARD_SHAPE_STAR : BOARD_SHAPE_HEART;
+            return ShellControl_ShapeStart(shell, shape, shape_name, a, 0, timeout);
+        }
+        ShellControl_ShapeHelp(shell);
+        return -1;
+    }
     if (strcmp(verb, "vel") == 0)
     {
         if ((argc < 4) ||
@@ -462,12 +605,16 @@ static int Shell_CmdControl(int argc, char **argv)
     shellPrint(shell,
                "control status | trace | stop | hold [ms] | move <dx_mm> <dy_mm> [ms] | "
                "vel <vx_mm_s> <vy_mm_s> [ms]\r\n");
+    shellPrint(shell,
+               "control test [loops] [dist_mm] [leg_ms] | test status|stop\r\n");
+    shellPrint(shell,
+               "control shape rect|star|heart ... | shape status|stop\r\n");
     return -1;
 }
 
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
-    control, Shell_CmdControl, PD+FF/LQR: status/trace/stop/hold/move/vel/test);
+    control, Shell_CmdControl, PD+FF/LQR: status/trace/stop/hold/move/vel/test/shape);
 
 // ---------------------------------------------------------------------------
 // yaw 环独立调参命令（2027-01-01）
@@ -528,7 +675,7 @@ static int Shell_CmdYaw(int argc, char **argv)
     }
     if (strcmp(verb, "stop") == 0)
     {
-        Board_Control_Stop();
+        Board_ControlTest_Stop();
         shellPrint(shell, "yaw: STOP sent; motors disabled\r\n");
         return 0;
     }

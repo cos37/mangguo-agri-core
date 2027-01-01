@@ -231,7 +231,8 @@ edit> quit
 | `bench motor <id> [rpm] [ms]` | 自动测试 Emm42：enable → speed → query → stop/disable（默认 60 rpm/1 s，rpm ±1..600） |
 | `bench move <fwd\|back\|left\|right> [rpm] [ms]` | 四轮同步：`Board_Motor_SetWheelRpmSync` 逐轮 `sync=1` + ACK 后广播 `FF 66`；四轮不齐不触发 |
 | `bench trigger [0..255]` | 广播/指定地址 `FF 66` 同步触发（单电机同步调试用） |
-| `flow status` | LC307 快照：ready/valid、帧数、校验/格式/无效帧、config 重试、数据年龄、最新帧 |
+| `flow status` | LC307 快照：ready/valid、帧数、校验/格式/无效帧、config 重试、数据年龄、最新帧；valid 帧 raw 累计与最大幅值 |
+| `flow reset` | 清零 `flow status` 的 raw 累计/最大幅值统计（不影响 EKF） |
 | `flow test [ms]` | 在时间窗内每来一帧打印一次（默认 1000 ms，最大 10000 ms） |
 | `flow init` | 请求后台重新监听/配置 LC307 |
 | `flow decode <28 hex>` | 不接模块时离线解析一帧（28 个十六进制字符，无空格） |
@@ -240,10 +241,17 @@ edit> quit
 | `ekf start` / `ekf stop` | 恢复/暂停 EKF 的 4 电机 CAN 查询；台架 `motor`/`bench motor` 前先 `ekf stop` |
 | `control status` | 当前控制器、目标、位姿、误差、速度指令与终止原因 |
 | `control test status` | 方波进度、圈闭环、失败阶段与启动返回码。段号 1..4 对应前、左、后、右 |
+| `control shape rect\|star\|heart ...` | 自动跑矩形/五角星/心形：起点=当前位姿与 yaw，闭合回起点；`control shape status`/`stop` 查看/中止 |
 | `control trace` | 停车后读取最近 40 次定位检查。掩码 bit 0..3 依次对应 FL1、FR2、RL4、RR3。见 [定位文档第 4 节](../Docs/Localization.md) |
 | `control move <dx_mm> <dy_mm> [ms]` | 相对车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
 | `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
 | `control hold [ms]` / `control stop` | 当前位姿保持（0=一直保持）/ 立即停四轮并 disable |
+
+形状测试：`control shape rect [w_mm] [h_mm] [leg_ms]`、`control shape star [diam_mm] [leg_ms]`、
+`control shape heart [width_mm] [leg_ms]`。起点为当前位姿，局部坐标 +x=当前前方、+y=当前左方；
+矩形从起点向前 W 再向左 H，五角星为 5 段一笔画（起点=左下顶点），心形为 24 段折线（起点=下尖）；
+三种都闭合回起点。默认 rect 1000×600、star/heart 800、leg_ms=30000；
+`control shape status` 查看，`control shape stop` 或 `control stop` 中止（多段测试不会在下一段自动重启）。
 
 示例：
 

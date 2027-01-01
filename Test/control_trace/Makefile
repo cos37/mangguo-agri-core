@@ -3,7 +3,8 @@ CFLAGS ?= -O2 -std=c99 -Wall -Wextra -Werror
 CPPFLAGS += -Imock -I$(ROOT)/BSP/Inc -I$(ROOT)/Drivers/Emm42/inc \
             -I$(ROOT)/Drivers/LC307/inc -I$(ROOT)/Model/KF/inc -I$(ROOT)/Model/Lqr/inc
 EKF := $(ROOT)/Model/KF/src/mecanum_ekf.c
-CTRL := $(ROOT)/BSP/Src/Board_Control.c $(ROOT)/BSP/Src/Board_ControlTest.c
+CTRL := $(ROOT)/BSP/Src/Board_Control.c $(ROOT)/BSP/Src/Board_ControlTest.c \
+        $(ROOT)/BSP/Src/Board_ShapePath.c
 
 .PHONY: run
 run:

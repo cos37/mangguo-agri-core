@@ -19,6 +19,9 @@ static volatile uint8_t s_stop_request;
 static uint16_t s_loops;
 static float s_distance_m;
 static uint32_t s_leg_timeout_ms;
+static uint8_t s_legs_total = 4U;
+static float s_point_x[BOARD_SHAPE_MAX_POINTS];
+static float s_point_y[BOARD_SHAPE_MAX_POINTS];
 
 static float Test_Wrap(float angle)
 {
@@ -92,6 +95,30 @@ static uint8_t Test_GetPose(float *x, float *y, float *yaw)
     return 1U;
 }
 
+// 局部点 (forward,left) 按每圈起点 yaw 转到世界系，再由当前 yaw 转成 StartMove 需要的
+// 车体系增量。这样每段都以“世界目标点”为准，段间 yaw 小漂移不会把剩余图形转歪。
+static void Test_LoopTargetWorld(float loop_x, float loop_y, float loop_yaw,
+                                 float px, float py, float *wx, float *wy)
+{
+    const float c = cosf(loop_yaw);
+    const float s = sinf(loop_yaw);
+
+    *wx = loop_x + c * px - s * py;
+    *wy = loop_y + s * px + c * py;
+}
+
+static void Test_WorldDeltaToBody(float cur_x, float cur_y, float cur_yaw,
+                                  float wx, float wy, float *dx, float *dy)
+{
+    const float dxw = wx - cur_x;
+    const float dyw = wy - cur_y;
+    const float c = cosf(cur_yaw);
+    const float s = sinf(cur_yaw);
+
+    *dx = c * dxw + s * dyw;
+    *dy = -s * dxw + c * dyw;
+}
+
 static void Test_Fail(uint8_t loop, uint8_t leg, int8_t reason)
 {
     s_result.failed = 1U;
@@ -154,14 +181,39 @@ static void Test_Task(void *arg)
             break;
         }
 
-        for (leg = 0U; leg < 4U; leg++)
+        for (leg = 0U; leg < s_legs_total; leg++)
         {
-            float dx = (leg == 0U) ? s_distance_m : ((leg == 2U) ? -s_distance_m : 0.0f);
-            float dy = (leg == 1U) ? s_distance_m : ((leg == 3U) ? -s_distance_m : 0.0f);
+            float dx = 0.0f;
+            float dy = 0.0f;
             Board_Control_Status_t st;
             uint32_t leg_start = HAL_GetTick();
             uint32_t deadline = leg_start + s_leg_timeout_ms + 3000U;
             int rc;
+
+            if (s_result.shape == (uint8_t)BOARD_SHAPE_SQUARE)
+            {
+                // 方波保持原来的逐段车体系增量，不改变既有 control test 行为。
+                dx = (leg == 0U) ? s_distance_m : ((leg == 2U) ? -s_distance_m : 0.0f);
+                dy = (leg == 1U) ? s_distance_m : ((leg == 3U) ? -s_distance_m : 0.0f);
+            }
+            else
+            {
+                float cur_x;
+                float cur_y;
+                float cur_yaw;
+                float wx;
+                float wy;
+
+                if (Test_GetPose(&cur_x, &cur_y, &cur_yaw) == 0U)
+                {
+                    Test_Fail(loop, leg, (int8_t)BOARD_CONTROL_REASON_EKF);
+                    break;
+                }
+                Test_LoopTargetWorld(loop_x, loop_y, loop_yaw,
+                                     s_point_x[leg + 1U], s_point_y[leg + 1U],
+                                     &wx, &wy);
+                Test_WorldDeltaToBody(cur_x, cur_y, cur_yaw, wx, wy, &dx, &dy);
+            }
 
             s_result.leg = leg;
             s_result.start_rc = 0;
@@ -276,7 +328,8 @@ done:
     vTaskDelete(NULL);
 }
 
-int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeout_ms)
+static int Test_Start(uint8_t shape, uint16_t loops, float distance_m,
+                      float size_a_m, float size_b_m, uint32_t leg_timeout_ms)
 {
     BaseType_t created;
 
@@ -300,8 +353,12 @@ int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeo
     s_distance_m = distance_m;
     s_leg_timeout_ms = leg_timeout_ms;
     memset(&s_result, 0, sizeof(s_result));
+    s_result.shape = shape;
     s_result.loops_total = (uint8_t)loops;
+    s_result.legs_total = s_legs_total;
     s_result.distance_m = distance_m;
+    s_result.size_a_m = size_a_m;
+    s_result.size_b_m = size_b_m;
     s_result.leg_timeout_ms = leg_timeout_ms;
     s_result.active = 1U;
     s_running = 1U;
@@ -316,6 +373,67 @@ int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeo
         return -3;
     }
     return 0;
+}
+
+int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeout_ms)
+{
+    s_legs_total = 4U;
+    return Test_Start((uint8_t)BOARD_SHAPE_SQUARE, loops, distance_m,
+                      distance_m, 0.0f, leg_timeout_ms);
+}
+
+int Board_ControlTest_StartShape(Board_Shape_t shape, float size_a_m, float size_b_m,
+                                 uint32_t leg_timeout_ms)
+{
+    uint8_t points;
+    float width_m;
+    float height_m;
+
+    if ((s_running != 0U) || (Board_Control_IsActive() != 0U))
+    {
+        return -1;
+    }
+    if (Board_Localization_IsEnabled() == 0U)
+    {
+        return -2;
+    }
+    if ((leg_timeout_ms < 2000U) || (leg_timeout_ms > 120000U))
+    {
+        return -4;
+    }
+
+    switch (shape)
+    {
+        case BOARD_SHAPE_RECT:
+            width_m = size_a_m;
+            height_m = size_b_m;
+            if ((width_m < 0.2f) || (width_m > 2.0f) ||
+                (height_m < 0.2f) || (height_m > 2.0f))
+            {
+                return -4;
+            }
+            break;
+        case BOARD_SHAPE_STAR:
+        case BOARD_SHAPE_HEART:
+            if ((size_a_m < 0.3f) || (size_a_m > 1.6f))
+            {
+                return -4;
+            }
+            width_m = size_a_m;
+            height_m = 0.0f;
+            break;
+        default:
+            return -4;
+    }
+
+    points = Board_Shape_Build(shape, width_m, height_m, s_point_x, s_point_y,
+                               (uint8_t)BOARD_SHAPE_MAX_POINTS);
+    if ((points < 2U) || (points > (uint8_t)BOARD_SHAPE_MAX_POINTS))
+    {
+        return -4;
+    }
+    s_legs_total = (uint8_t)(points - 1U);
+    return Test_Start((uint8_t)shape, 1U, width_m, width_m, height_m, leg_timeout_ms);
 }
 
 void Board_ControlTest_Stop(void)

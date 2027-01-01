@@ -66,6 +66,29 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2027-01-01 21:5x：矩形/五角星/心形测试命令已上板（光流先放着）**：
+> - 用户要求先不调光流，新增 `control shape` 测试；本轮**已编译并烧录（Verified OK）**，
+>   本次烧录同时包含上一轮的光流 raw/calc 诊断。
+> - 新增 `BSP/Inc/Board_ShapePath.h` / `BSP/Src/Board_ShapePath.c`：纯几何路径生成（矩形/五角星/心形）。
+>   `Board_ControlTest` 新增 `Board_ControlTest_StartShape()`：形状测试相对**当前位姿/当前 yaw**，
+>   局部 x=前方、y=左方；闭合回起点；矩形 4 段、五角星 5 段（起点=左下顶点，一笔画）、
+>   心形 24 段折线（起点=下尖）。
+> - Shell 命令（`control` 下）：
+>   - `control shape rect [w_mm 200..2000] [h_mm 200..2000] [leg_ms 2000..120000]`
+>   - `control shape star [diam_mm 300..1600] [leg_ms]`（五角星直径）
+>   - `control shape heart [width_mm 300..1600] [leg_ms]`（心形宽）
+>   - `control shape status` / `control shape stop`；默认 rect 1000×600、star/heart 800、leg_ms=30000。
+>   - `control stop`/`yaw stop` 现在也调用 `Board_ControlTest_Stop()`，多段测试不会在下一段自动重启。
+> - 构建 `text 165296 / data 41496 / bss 66664`，无 warning；已烧录 Verified OK；只读检查：
+>   `control shape` help、`control shape status`、`control status`（复位后默认显示 PD+FF）、
+>   `flow status`/`ekf status` 诊断字段、`can` TEC0；当前 control IDLE / EKF off，未发运动命令。
+> - 主机测试新增 `Test/shape_path`（`make run`）：几何测试 PASS（闭合、星 5 段等长、心形宽/前方范围）；
+>   `test_shape_run` 用完美 mock 控制器验证 4/5/24 段路径与坐标变换 PASS。
+>   `test_control` 仍因旧 `ms==20`（实际 12ms）失败，**非本轮改动**。
+> - 注意：`control shape` 只是逐段 `StartMove`（每段到位后 120ms），不是连续轨迹；
+>   默认 rect 范围向前约 1m/向左 0.6m、star 约向前 0.72m/向右 0.62m、heart 约向前 0.71m/左右 0.4m。
+>   测试前确认 `ekf start` 并清场；机器人起点就是形状的起点/定向。
+>
 > **2027-01-01 21:3x：光流消费诊断版（接替会话；已编译未烧录，暂时不实车）**：
 > - 上一轮 5×1 实际 +4cm 已提交 `2635809`。车当前 control IDLE / EKF off / CAN TEC0 / LED ON，停在 5×1 终点。
 > - AGENTS 待办仍是「0.5m/s 最终速度验证 + 光流/地毯」；当前速度上限是 `efca881` **临时提高**的 1.0m/s。
@@ -975,7 +998,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
-| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) | 自动方波测试任务（前/左/后/右×N，`control test`）；记录每段/每圈/最终精度；按需创建、结束自删 |
+| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) / [Board_ShapePath.c](BSP/Src/Board_ShapePath.c) | 自动路径测试任务：方波（`control test`）与矩形/五角星/心形（`control shape`）；几何纯函数在 Board_ShapePath（无 HAL/RTOS）；记录每段/每圈/最终精度；按需创建、结束自删；主机测试在 `Test/shape_path` |
 | [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz、PD+FF 默认、0.3m/s 临时调试；LQR 可选）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m/0.3m 直行横移闭环通过 |
 | [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
@@ -1193,6 +1216,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-01（形状测试命令）**：新增 `Board_ShapePath` 纯几何路径与 `control shape rect|star|heart|status|stop`；
+  `Board_ControlTest` 支持 4/5/24 段形状并保持 `control test` 方波行为；`control stop`/`yaw stop` 也会停测试任务。
+  构建 `text 165296 / data 41496 / bss 66664`，已烧录 Verified OK；`Test/shape_path` 几何与 mock 路径执行测试 PASS；
+  `test_control` 仍因旧 `ms==20` 失败（非本轮）。
 - **2027-01-01（光流消费诊断，提交 `6df4d16`）**：`Board_Flow` 增加 valid 帧 raw 累计/最大幅值/总 timespan，
   `flow status` 显示、`flow reset` 清零；`Board_Localization`/`ekf status` 增加 `flow calc`
   （proc_frames/skipped/time/sum_fwd/sum_left），**FUSION=0 也统计**用于基线。构建
