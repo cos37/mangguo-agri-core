@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **ramp 修复验证：倒车 1m 刚好踩线（2027-01-02 00:9x）**：从起点 `control move -1000 0 30000`；
+>   `TARGET` **3.611s**（修复前 5.973/6.113s），final error **ex=0 ey=-5mm**，`sway lat4mm/
+>   eyaw1°/omega496`，TEC0，fresh0F；EKF `-0.157,-0.982 yaw80.64°` vs odom `-0.149,-0.983
+>   yaw84.74°`。用户实测 **实际倒车 1m 刚好踩线**，过冲回退消失。根因/修复见下条；
+>   `ACCEL=0.50 / DECEL=4.00` 保持，对称 ramp 生效。
+>
 > - **过冲根因找到：加减速限幅按符号选错方向（2027-01-02 00:8x）**：用户指出 decel 4.0 时也会
 >   过冲。查 `Board_Control.c`：原逻辑用 `vx_cmd > last+dv_up` / `< last-dv_dn` 按**符号**
 >   选加速/减速。倒车（vx_cmd 为负）时**刹车=向 0 增大**却被 `ACCEL=0.5` 限制（1m/s 需 2s），
