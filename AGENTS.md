@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **80Hz 级首测（2027-01-01 19:5x）**：**TARGET 3.108s**，loop=12ms/max=12ms，final 1/3mm，
+>   sway lat=33mm/eyaw=2°/omega=1104，TEC0，missed=153，全程 `fresh=0F/wheel_ok=1`。
+>   对比 100Hz（8.686s/lat63/eyaw4/omega1343/missed434/fresh丢0B）明显改善；lat 33mm 还优于
+>   50Hz+1cm死区的 47mm，但 TARGET 3.1s 比 50Hz 的 2.3s 慢。EKF yaw 54.5° vs odom 46.5°，
+>   实际距离/航向待用户测量；EKF 位置 0.998m。
+>
 > - **80Hz 级试验（2027-01-01 19:4x）**：control/EKF 改 12ms（≈83Hz），sync 仍 50Hz（时间累计每
 >   ≥20ms 发一次，非同步拍不占 CAN）；current off、四轮动作 ACK off、odom scale 0.95、slew 0.20。
 >   目标：给 0x36 位置回报 12ms 窗口（100Hz 是 10ms），看 RL fresh 是否稳住；同步帧保留。
