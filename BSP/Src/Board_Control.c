@@ -52,6 +52,10 @@
 // 2027-01-01 刹车调参：增大速度阻尼（0.2→0.35）并单独给减速曲线 1.0m/s²。
 #define BOARD_CONTROL_PD_KD_VEL   0.35f
 #define BOARD_CONTROL_PD_KV       0.80f
+// 2027-01-01 回退 RM 风格：yaw 用 PD（不 LQR），横向位置试 PI（P+I，暂不加 vy D）。
+#define BOARD_CONTROL_PD_KI_LAT   0.70f
+#define BOARD_CONTROL_PD_LAT_I_LIMIT 0.080f
+#define BOARD_CONTROL_PD_KD_VEL_LAT 0.00f
 // 位置模式梯形速度前馈：减速段独立加速度，避免“刹不住”。
 #define BOARD_CONTROL_PD_FF_ACCEL_MPS2 0.80f
 #define BOARD_CONTROL_PD_FF_DECEL_MPS2 1.00f
@@ -103,8 +107,9 @@ static uint32_t s_trace_next;
 static uint32_t s_trace_count;
 static uint32_t s_yaw_bad_since;
 static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
-static uint8_t s_use_pd = 0U; // 2027-01-01 用户要求换回 LQR 并重新调参；control mode pd 可切回 PD
+static uint8_t s_use_pd = 1U; // 2027-01-01 用户决定不用 LQR：默认 PD+FF，yaw 用 PD，横向 PI
 static float s_omega_filt;    // PD yaw 的 omega 一阶低通
+static float s_lat_i;         // 横向位置积分（m*s）
 static float s_last_omega_cmd;
 static uint32_t s_loop_last_tick;
 static uint16_t s_loop_ms;
@@ -230,6 +235,7 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_lat_i = 0.0f;
 }
 
 // 启动预检：EKF 必须在跑，且四轮 enable + 零速同步命令都能收到 02 ACK。
@@ -309,6 +315,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_lat_i = 0.0f;
     s_loop_last_tick = 0U;
     s_loop_ms = 0U;
     s_loop_max_ms = 0U;
@@ -454,6 +461,7 @@ void Board_Control_StopWithReason(Board_Control_Reason_t reason)
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_lat_i = 0.0f;
 
     (void)Board_Motor_StopAll();
     (void)Board_Motor_EnableAll(0U, 0U);
@@ -606,6 +614,7 @@ static void Board_Control_Task(void *arg)
                 float vy_ref;
                 float ff_x = 0.0f;
                 float ff_y = 0.0f;
+                const float dt_s = (s_loop_ms > 0U) ? ((float)s_loop_ms * 0.001f) : 0.02f;
                 const float rem = hypotf(e_bx, e_by);
                 if (fabsf(e_bx) < BOARD_CONTROL_PD_DEADBAND_M) { e_bx = 0.0f; }
                 if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
@@ -621,10 +630,35 @@ static void Board_Control_Task(void *arg)
                     ff_x = v_ff * (e_bx / rem);
                     ff_y = v_ff * (e_by / rem);
                 }
+                // 横向 PI：只对车体系横向误差积分；死区内泄放，避免到点后残余积分阻止 TARGET。
+                // 纵向仍 P + 速度 D；横向暂按用户要求试纯 PI（KD_VEL_LAT=0）。
+                if (fabsf(e_by) > BOARD_CONTROL_PD_DEADBAND_M)
+                {
+                    float i_next = s_lat_i + e_by * dt_s;
+                    if (i_next > BOARD_CONTROL_PD_LAT_I_LIMIT)
+                    {
+                        i_next = BOARD_CONTROL_PD_LAT_I_LIMIT;
+                    }
+                    else if (i_next < -BOARD_CONTROL_PD_LAT_I_LIMIT)
+                    {
+                        i_next = -BOARD_CONTROL_PD_LAT_I_LIMIT;
+                    }
+                    const float vy_unsat = ff_y + BOARD_CONTROL_PD_KP_POS * e_by +
+                                           BOARD_CONTROL_PD_KI_LAT * i_next;
+                    if (fabsf(vy_unsat) <= s_lqr.max_vy)
+                    {
+                        s_lat_i = i_next;
+                    }
+                }
+                else
+                {
+                    s_lat_i *= 0.90f;
+                }
                 vx_ref = ff_x + BOARD_CONTROL_PD_KP_POS * e_bx;
-                vy_ref = ff_y + BOARD_CONTROL_PD_KP_POS * e_by;
+                vy_ref = ff_y + BOARD_CONTROL_PD_KP_POS * e_by +
+                         BOARD_CONTROL_PD_KI_LAT * s_lat_i;
                 vx_cmd = vx_ref - BOARD_CONTROL_PD_KD_VEL * loc.vx;
-                vy_cmd = vy_ref - BOARD_CONTROL_PD_KD_VEL * loc.vy;
+                vy_cmd = vy_ref - BOARD_CONTROL_PD_KD_VEL_LAT * loc.vy;
             }
             if ((fabsf(yaw_err) <
                  (BOARD_CONTROL_PD_DEADBAND_DEG * BOARD_CONTROL_PI / 180.0f)) &&

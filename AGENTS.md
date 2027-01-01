@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **回退 PD+FF + 横向 PI（2027-01-01 18:1x）**：用户决定不用 LQR；默认切回 **PD+FF**（yaw PD 保持，
+>   前馈为 0 因为 yaw hold；x/y 梯形前馈）。横向位置改 **PI**：`KP=0.8, KI=0.70, I_limit=0.08m*s`，
+>   暂不加 vy D；死区内 I 衰减 0.9/拍，防到点残余积分；纵向仍 `0.8*e_bx - 0.35*vx`。已编译烧录，
+>   待车放回起点做 forward 1m A/B（对比 PD 2.287s/lat38mm）。v4 LQR 未跑、作废。
+>
 > - **RM 开源 LQR 调研（2027-01-01 18:2x）**：官方 `rm_chassis_controllers` 麦轮 = `OmniController` +
 >   轮速 PID + 逆运动学 + 加速度斜坡 + 功率限制（README 明说 PID）；LQR 只在平衡 `balance.cpp`（10 状态）
 >   和轮腿 `wheel_leg_chassis_public`（6 状态 + 腿长增益调度）；HNU/BUPT 麦轮也是轮速 PID。
