@@ -103,7 +103,7 @@ static uint32_t s_trace_next;
 static uint32_t s_trace_count;
 static uint32_t s_yaw_bad_since;
 static float s_ramp_rpm[4];  // 控制层轮速斜坡（rpm）
-static uint8_t s_use_pd = 1U; // 默认 PD+前馈；control mode lqr 可切回 LQR
+static uint8_t s_use_pd = 0U; // 2027-01-01 用户要求换回 LQR 并重新调参；control mode pd 可切回 PD
 static float s_omega_filt;    // PD yaw 的 omega 一阶低通
 static float s_last_omega_cmd;
 static uint32_t s_loop_last_tick;
@@ -349,6 +349,8 @@ void Board_Control_Init(void)
     s_lqr.k[1][3] = 0.0f;
     s_lqr.k[2][0] = 0.0f;
     s_lqr.k[2][1] = 0.0f;
+    // 2027-01-01 LQR v3：保留 v2 的 omega LPF/slew，但恢复 v1 的 yaw/omega 增益
+    // （v2 降 yaw P 后 TARGET 通过但横向峰值从 23mm 恶化到 77mm）。
     s_lqr.k[2][2] = 10.8339815f;
     s_lqr.k[2][3] = 1.9706708f;
     s_lqr.kp_x = 1.0f;
@@ -687,13 +689,16 @@ static void Board_Control_Task(void *arg)
                     lqr_ff_y = v_ff * (e_by / rem);
                 }
             }
+            // LQR 也用与 PD 相同的 omega 一阶低通，减少高速 yaw 抖动。
+            s_omega_filt += BOARD_CONTROL_PD_OMEGA_LPF *
+                            (loc.omega - s_omega_filt);
             if (mecanum_lqr_step(&s_lqr,
                                  (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
                                      ? MECANUM_LQR_MODE_VELOCITY
                                      : MECANUM_LQR_MODE_POSITION,
                                  cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
                                  lqr_ff_x, lqr_ff_y,
-                                 &pose, loc.vx, loc.vy, loc.omega,
+                                 &pose, loc.vx, loc.vy, s_omega_filt,
                                  &vx_cmd, &vy_cmd, &omega_cmd) != 0)
             {
                 Board_Control_Abort(BOARD_CONTROL_REASON_LQR);
@@ -720,6 +725,22 @@ static void Board_Control_Task(void *arg)
             {
                 omega_cmd = 0.0f;
             }
+        }
+
+        // 2027-01-01：LQR 的 omega 指令也加与 PD 相同的每拍 0.20rad/s 斜率限制，
+        // 否则 1m/s 时 yaw 指令阶跃会把车打进持续左右摆。
+        if (s_use_pd == 0U)
+        {
+            float delta = omega_cmd - s_last_omega_cmd;
+            if (delta > BOARD_CONTROL_PD_OMEGA_SLEW)
+            {
+                omega_cmd = s_last_omega_cmd + BOARD_CONTROL_PD_OMEGA_SLEW;
+            }
+            else if (delta < -BOARD_CONTROL_PD_OMEGA_SLEW)
+            {
+                omega_cmd = s_last_omega_cmd - BOARD_CONTROL_PD_OMEGA_SLEW;
+            }
+            s_last_omega_cmd = omega_cmd;
         }
 
         mecanum_inverse(&s_params, vx_cmd, vy_cmd, omega_cmd, wheel_mps);
