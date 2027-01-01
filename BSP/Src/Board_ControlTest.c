@@ -15,6 +15,11 @@
 // 心形最短段约 27mm（默认 800mm 宽），20mm 可保留这些短段不跳过。
 #define TEST_SHAPE_SWITCH_M   0.02f
 #define TEST_SHAPE_POLL_MS    10U
+// 形状/方波测试的周期母线电压查询：默认关闭。ID1/ID2 无 ACK 的电压查询会把 CAN TEC 拉高
+// （之前已实测到 TEC≈170 并可能 bus-off）；测试任务只保留 snapshot 的电流统计，不再发包查电压。
+#ifndef BOARD_CONTROL_TEST_VBUS_QUERY
+#define BOARD_CONTROL_TEST_VBUS_QUERY 0
+#endif
 // 心形速度曲线：用当前位置找心形上最近点/斜率，速度幅值固定为设定值。
 #define HEART_VEL_MAX_MPS     0.90f
 #define HEART_VEL_KP          2.0f   // 1/s，位置误差 -> 方向修正
@@ -78,7 +83,7 @@ static void Test_SamplePower(uint32_t now, uint8_t force_query)
         {
             continue;
         }
-        if (query != 0U)
+        if ((query != 0U) && (BOARD_CONTROL_TEST_VBUS_QUERY != 0))
         {
             (void)emm42_motor_query_voltage(motor);
         }

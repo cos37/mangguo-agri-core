@@ -66,6 +66,21 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2027-01-01 23:0x：CAN1 bus-off 诊断 + 关闭测试周期电压查询（已编译，未烧录）**：
+> - 用户 `control shape rect 1150 1150` 返回 STARTED 但车不动；`control shape status`：
+>   `fail phase=START leg=1 start_rc=-2 reason=EKF`；`ekf status` `fresh=0A wheel_ok=0`（仅 CAN2 FR/RR），
+>   `can` `CAN1 BOFF=1 LEC=2`、`TXQ used=128 full=62321`；CAN2 正常。
+> - 根因链：**CAN1 bus-off** → CAN1 的 ID1/ID3 位置反馈缺失 → `wheel_ok=0` → 形状测试首段预检返回
+>   `-2/EKF`，所以 STARTED 后不动；不是形状路径/速度曲线代码导致。CAN1 需复位清 BOFF 和满 TXQ。
+> - 可能诱因：`Board_ControlTest` 的 `Test_SamplePower` 每 200ms 对四轮调用
+>   `emm42_motor_query_voltage`；已知 ID1/ID2 无 ACK 的电压查询会拉高 CAN TEC（此前实测到 170，
+>   甚至 bus-off）。已用 `BOARD_CONTROL_TEST_VBUS_QUERY` 默认 **0** 关闭测试任务的周期电压查询
+>   （保留 snapshot 电流采样）；`vbus` 字段将为 0，需要电压请手动 `motor query`（注意 1/2 无 ACK）。
+> - 构建 `text 169584 / data 41496 / bss 68232`，无 warning；主机 `Test/shape_path` PASS。
+> - **未烧录**；当前板上仍是 `3b6220d`，且 CAN1 处于 bus-off。需复位/重新上电清 BOFF/TXQ；
+>   复位后先看 `can`（CAN1 BOFF0/TEC0）和 `ekf status`（fresh=0F/wheel_ok=1），再 `ekf start`/shape。
+>   若复位后短时间内再次 CAN1 BOFF，查 CAN1（ID1/ID3）线缆、终端和反馈设置。
+>
 > **2027-01-01 22:6x：heart_vel 心尖处前后跑修正（已编译并烧录，Verified OK）**：
 > - 用户反馈“还是有点问题，你这里到心尖处开始前后跑了”；判断为闭合心尖处的问题：
 >   - 原收尾条件要求“最后一段 u≥0.98 **且** 离起点<20mm”；EKF/横向误差在尖点大于 20mm 时永远不满足，
@@ -1278,6 +1293,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-01（CAN1 bus-off 诊断 + 测试电压查询关闭）**：`control shape rect 1150 1150` STARTED 后不动；
+  日志显示 CAN1 `BOFF=1`、TXQ `used=128/full=62321`，EKF 仅 CAN2 FR/RR fresh、`wheel_ok=0`，
+  首段预检 `start_rc=-2/EKF`。已默认关闭形状/方波测试任务每 200ms 的四轮电压查询（避免 ID1/2 无 ACK
+  拉高 CAN TEC）；构建 `text 169584/data 41496/bss 68232`，**未烧录**；需复位清 CAN1 bus-off。
 - **2027-01-01（heart_vel 心尖收尾修正）**：心尖尖点处切线反向；收尾从“最后一段 u≥0.98 且离起点<20mm”
   改为按进度“最后一段 u≥0.90 或过顶部后离起点<5mm”停止，避免 EKF/横向误差不满足距离条件时在尖点前后追；
   起点最初半段只用外向切线。构建 `text 169632/data 41496/bss 68232`，**已烧录 Verified OK**；

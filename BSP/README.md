@@ -264,6 +264,12 @@ edit> quit
 起点最初半段只用外向切线。控制层用 `Board_Control_UpdateVelocity()` 连续更新，
 不逐段 Stop/预检；总超时 120s。
 
+测试任务的周期四轮电压查询默认关闭（`BOARD_CONTROL_TEST_VBUS_QUERY=0`）：ID1/ID2 无 ACK 的电压查询
+会拉高 CAN TEC，长时间测试可能把 CAN1 拉到 bus-off；关闭后 `vbus` 字段为 0，snapshot 电流仍统计。
+需要电压请用 `motor query` 手工查（注意 1/2 无 ACK 的风险）。若 `control shape` 显示 STARTED 但不动，
+先看 `control shape status` 的失败原因和 `can` 的 BOFF/TEC；CAN1 bus-off 时 FL/RL 位置反馈会缺失，
+首段预检会因 `wheel_ok=0` 返回 `-2/EKF`。
+
 示例：
 
 ```text
