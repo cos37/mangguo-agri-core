@@ -22,7 +22,8 @@
 #define HEART_VEL_ARC_SAMPLES 128U   // 心形采样表（位置+弧长），按当前位置找最近段
 #define HEART_VEL_SEARCH_BACK 4U     // 最近点搜索：上一采样点向后 4 点
 #define HEART_VEL_SEARCH_AHEAD 32U   // 最近点搜索：向前 32 点（~640mm @800mm 宽）
-#define HEART_VEL_DONE_DIST_M 0.02f  // 回到心尖 20mm 内且走到最后一段即完成
+#define HEART_VEL_DONE_U 0.90f       // 最后一段走到 90% 即停，不在尖点来回追
+#define HEART_VEL_DONE_RADIUS_M 0.005f // 已过顶部后回到心尖 5mm 内也停
 
 static Board_ControlTest_Result_t s_result;
 static TaskHandle_t s_task;
@@ -609,8 +610,12 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
         Test_HeartNearest(s_result.size_a_m, lx, ly, prev_i, &near);
         prev_i = near.next_i;
 
-        if ((near.seg >= (uint8_t)(HEART_VEL_ARC_SAMPLES - 1U)) &&
-            (near.u >= 0.98f) && (near.dist < HEART_VEL_DONE_DIST_M))
+        // 心尖是闭合点，尖点处切线会反向；这里用进度/距离提前收尾，绝不继续追到尖点外，
+        // 否则会在心尖出现前进-后退来回修正。
+        if (((near.seg >= (uint8_t)(HEART_VEL_ARC_SAMPLES - 1U)) &&
+             (near.u >= HEART_VEL_DONE_U)) ||
+            ((prev_i > (uint8_t)(HEART_VEL_ARC_SAMPLES / 2U)) &&
+             (hypotf(lx, ly) < HEART_VEL_DONE_RADIUS_M)))
         {
             if (Board_Control_GetStatus(&st) != 0U)
             {
@@ -626,8 +631,17 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
 
         ex = near.ref_x - lx;
         ey = near.ref_y - ly;
-        dir_x = near.tan_x + HEART_VEL_KP * ex;
-        dir_y = near.tan_y + HEART_VEL_KP * ey;
+        if ((near.seg == 0U) && (near.u < 0.5f))
+        {
+            // 从下尖出发的最初半个采样段只用外向切线，避免尖点处位置误差把车拉回去。
+            dir_x = near.tan_x;
+            dir_y = near.tan_y;
+        }
+        else
+        {
+            dir_x = near.tan_x + HEART_VEL_KP * ex;
+            dir_y = near.tan_y + HEART_VEL_KP * ey;
+        }
         dir_norm = hypotf(dir_x, dir_y);
         if (dir_norm > 1.0e-6f)
         {
