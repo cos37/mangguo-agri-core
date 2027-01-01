@@ -87,6 +87,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **四轮 addressed 同步 5×1 复测（2027-01-01 23:5x）**：四轮各发一次 addressed FF66
+>   后 10/10 TARGET，TEC0，fresh0F；前向 T 3.1~3.6s、回向 T 3.6~3.7s；前向
+>   `max|lat|` 11/15/12/13/16mm（比之前 18~22mm 改善），回程 `max|lat|`
+>   51/34/24/53/73mm（仍大）；final EKF `x=-43,y=40` vs target `x=-38,y=36`，
+>   error 4/3mm，target 漂移约 5cm。`YAW` 失败消失 → 四轮 addressed 触发可靠；
+>   但**回程横向/实际终点问题未消失**，同步触发不是唯一原因。实际终点距离待用户测；
+>   若仍 +30cm，下一步加四轮轮速/位置对比日志，并查回程横向/反向 odom。
+>
 > - **同步触发排查（2027-01-01 23:3x）**：用户怀疑左右轮不同步（部分趟次同步好）。检查
 >   `Board_Motor_SetWheelRpmSync`：原流程=四轮 speed(sync=1) 后 CAN1/CAN2 各广播 FF66，
 >   再单独给 ID1 补发一次 addressed FF66 → **FL/ID1 可能被触发两次，其余轮一次**。
