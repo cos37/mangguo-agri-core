@@ -12,11 +12,12 @@
 #define BOARD_MOTOR_MAX_RPM       1500.0f
 #define BOARD_MOTOR_ACK_MS        50U
 #define BOARD_MOTOR_ACK_RETRY     3U
-// 指令应答（Emm42 action ACK，非 CAN 链路 ACK）可选掩码：用户为降低高优先级电机
-// 对 ID3/ID4 命令的抢占，关闭了 ID1（FL）和 ID2（FR）的反馈；这两轮重发 3 次后放行。
-// ID3（RR）/ID4（RL）仍必须收到 ACK/02；若以后改回全开，把掩码改为 0 即可。
+// 指令应答（Emm42 action ACK，非 CAN 链路 ACK）可选掩码。
+// 2027-01-01 100Hz：用户关闭四轮动作应答以省 CAN；四轮均设为可选，避免 preflight
+// 因没有 F6/02 回包失败。位置查询 0x36 的回报不受 Response 影响，EKF 仍要靠它。
 #define BOARD_MOTOR_ACK_OPTIONAL_MASK \
-    ((1U << BOARD_MOTOR_ID_FL) | (1U << BOARD_MOTOR_ID_FR))
+    ((1U << BOARD_MOTOR_ID_FL) | (1U << BOARD_MOTOR_ID_FR) | \
+     (1U << BOARD_MOTOR_ID_RL) | (1U << BOARD_MOTOR_ID_RR))
 
 typedef struct
 {

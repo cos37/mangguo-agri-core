@@ -91,8 +91,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   `reason=EKF`，`fresh=03`（仅 FL/FR，RL/RR 位置未回）、`wheel_ok=0`；EKF 位置停在 0,0 未跟上，
 >   车实际只走约 0.557m；TEC0。停止后 EKF `-0.027,-0.557 yaw=-72°`，odom `-0.074,-0.555 yaw=-97°`。
 >   初步原因：100Hz 四轮位置查询 + 100Hz 四轮速度/同步过密，后轮位置响应赶不上 10ms 窗口；
->   已把 sync 降回 50Hz（control/EKF 仍 100Hz、current 仍关闭）并烧录，待清场复测；
->   若仍 `fresh` 缺后轮，则把位置查询降 50Hz/错拍，而不是继续加 CAN 帧。
+>   已把 sync 降回 50Hz（control/EKF 仍 100Hz、current 仍关闭）并烧录；用户准备把四轮
+>   动作回复全部关闭以省 CAN 响应。已把 `BOARD_MOTOR_ACK_OPTIONAL_MASK` 扩到四轮，
+>   避免 preflight 因无 F6/02 失败（位置查询 0x36 回报需保留，否则 EKF 无位置）。
+>   待用户关闭回包后先看 `ekf status` 的 `fresh=0F/wheel_ok=1`，再跑；若仍缺后轮，
+>   把位置查询降 50Hz/错拍，而不是继续加 CAN 帧。
 >
 > - **100Hz 控制+估计（2027-01-01 19:0x）**：用户要求 control 100Hz + EKF 100Hz + 双 CAN，关掉控制不用的
 >   电流查询帧；已改 `BOARD_CONTROL_PERIOD_MS=10`、`LOC_PERIOD_MS=10`、sync 100Hz、current query=0；
