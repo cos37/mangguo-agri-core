@@ -91,7 +91,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   `TARGET` **8.686s**，loop=10ms/max=10ms，final error 0/1mm，sway lat63/eyaw4/omega1343，
 >   TEC0，missed=434。**位置约 1.5s 已到 1m**（x=996mm），但 yaw/omega 在目标处 ±1000 振荡，
 >   到 8.686s 才满足 TARGET 判据。约 1.5s 后 `fresh=0B`（RL 未回）/`wheel_ok=0`，EKF 位置停在
->   996mm；post EKF yaw≈0° vs odom yaw=-14.8°，实际距离/航向待用户测量。关 ACK 未根治后轮
+>   996mm；post EKF yaw≈0° vs odom yaw=-14.8°。**用户实测实际 0.94m、yaw 0°**：EKF yaw 正确，
+>   odom yaw 偏 -14.8°（轮子侧滑/odom yaw 不可靠）；EKF 位置 0.998m 仍高估约 6%，当前
+>   `ODOM_SCALE=0.95` 不够（按此轮 raw≈1.05，候选 scale 约 0.90，但需修好 fresh/yaw 后再标）。
+>   关 ACK 未根治后轮
 >   位置丢失；下一步需位置查询错拍/50Hz，并查 100Hz 下 yaw 振荡（slew 0.20 在 100Hz 是 50Hz 的 2 倍）。
 >
 > - **100Hz control+EKF 首测（2027-01-01 19:1x）**：**失败**。`control move 1000 0` 508ms 后
