@@ -37,7 +37,9 @@ typedef struct
     uint8_t valid;
     // bit0..3 = FL, FR, RL, RR（ID 1,2,4,3），仅涉及位置查询，和动作 ACK 无关。
     uint8_t pos_fresh_mask;
-    uint8_t pos_query_fail_mask;  // 上一拍位置查询返回失败的轮，不代表总线 TEC
+    uint8_t pos_query_fail_mask;
+    uint8_t extrapolated;         // 1 = missing wheel, position extrapolated from last valid velocity
+    uint16_t extrap_ms;           // accumulated extrapolation time in this gap  // 上一拍位置查询返回失败的轮，不代表总线 TEC
     // 光流状态：flow_ok=本轮光流有效（ready/valid/age 合格）；flow_used=本轮实际作为位置观测。
     uint8_t flow_ok;
     uint8_t flow_used;

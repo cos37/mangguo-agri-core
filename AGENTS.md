@@ -87,6 +87,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **缺轮外推 + yaw死区 + scale1.0（2027-01-01 21:4x）**：70Hz 那轮实际又约 **1.18m**、
+>   EKF 0.997m / fresh=0B / missed1212：EKF 位置冻结 + 控制继续走是主因，`scale=0.91` 在缓启动
+>   后也偏低。已做三件事并烧录：① yaw 死区 **0.5°/0.05rad/s → 1.0°/0.08rad/s**（TARGET 仍
+>   2°/30mm/s）；② 缺轮时用上一拍有效车体速度**短时外推 EKF 位置**（最多 200ms），fresh 恢复
+>   时用“实际增量 − 外推累计”替换，避免同一段位移重复计入；`ekf status` 增加
+>   `extrap=%u/%ums`；③ `ODOM_SCALE` 暂回 **1.0**，先测 raw/actual 再重标。已编译烧录，待测。
+>
 > - **70Hz 级首测（2027-01-01 21:3x）**：**失败/无收益**。loop=14ms；fresh 采样 0F 6 次 / 0B 10 次；
 >   missed=1212；位置约 2.6s 到点（final 2/3mm、eyaw0），但 omega 持续 ~1206、yaw 111~116°，
 >   到 24.8s 仍未进 TARGET，手动 stop（reason=USER）；TEC0。**70Hz 比 80Hz 差**，已回退 80Hz

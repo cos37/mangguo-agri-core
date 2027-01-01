@@ -80,9 +80,10 @@ static void Shell_EkfPrintStatus(Shell *shell)
             }
         }
     }
-    shellPrint(shell, "] curr=[%u,%u,%u,%u]mA\r\n",
+    shellPrint(shell, "] curr=[%u,%u,%u,%u]mA extrap=%u/%ums\r\n",
                (unsigned)s.current_ma[0], (unsigned)s.current_ma[1],
-               (unsigned)s.current_ma[2], (unsigned)s.current_ma[3]);
+               (unsigned)s.current_ma[2], (unsigned)s.current_ma[3],
+               (unsigned)s.extrapolated, (unsigned)s.extrap_ms);
     shellPrint(shell, "pos=[%ld,%ld,%ld,%ld] counts\r\n",
                (long)s.wheel_pos[0], (long)s.wheel_pos[1],
                (long)s.wheel_pos[2], (long)s.wheel_pos[3]);

@@ -28,6 +28,8 @@
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U
 #define LOC_DT_MAX             0.05f
+// 缺轮时用上一拍有效车体速度短时外推 EKF 位置；最多 200ms，之后保持，避免长时积分漂移。
+#define LOC_EXTRAP_MAX_MS      200.0f
 #define LOC_PI                 3.14159265358979323846f
 #define LOC_VEL_LPF            0.35f
 
@@ -128,6 +130,10 @@ static void Loc_Task(void *arg)
     uint32_t missed = 0U;
     float vx_body_filt = 0.0f;
     float vy_body_filt = 0.0f;
+    float extrap_dx_sum = 0.0f;
+    float extrap_dy_sum = 0.0f;
+    float extrap_ms = 0.0f;
+    uint8_t extrap_active = 0U;
     uint32_t last_flow_frames = 0U;
     uint8_t query_fail_mask = 0U;
     TickType_t last_wake = xTaskGetTickCount();
@@ -148,6 +154,7 @@ static void Loc_Task(void *arg)
         uint8_t flow_ok = 0U;
         uint8_t flow_used = 0U;
         uint8_t flow_age = 0U;
+        uint8_t extrapolated = 0U;
         float gyro_yaw = 0.0f;
         float gyro_omega = 0.0f;
         float dt_used = 0.0f;
@@ -244,6 +251,10 @@ static void Loc_Task(void *arg)
             last_tick = now;
             vx_body_filt = 0.0f;
             vy_body_filt = 0.0f;
+            extrap_dx_sum = 0.0f;
+            extrap_dy_sum = 0.0f;
+            extrap_ms = 0.0f;
+            extrap_active = 0U;
             last_flow_frames = flow_snap.frames;
             flow_used = 0U;
             if (wheel_ok != 0U)
@@ -309,10 +320,33 @@ static void Loc_Task(void *arg)
                 mecanum_delta_to_body(&s_params, wheel_delta, &dx_body, &dy_body, &body_w);
                 mecanum_forward(&s_params, wheel_mps, &body_vx, &body_vy, &body_w);
                 odom_step = 1U;
+                // 缺轮期间已经用上一拍速度外推了部分位移；恢复正常后把这部分从整段
+                // 实际增量里扣掉，避免同一段位移被“外推 + 真实”重复计入。
+                if (extrap_active != 0U)
+                {
+                    dx_body -= extrap_dx_sum;
+                    dy_body -= extrap_dy_sum;
+                    extrap_dx_sum = 0.0f;
+                    extrap_dy_sum = 0.0f;
+                    extrap_ms = 0.0f;
+                    extrap_active = 0U;
+                }
             }
             else
             {
                 missed++;
+                if (extrap_ms < LOC_EXTRAP_MAX_MS)
+                {
+                    // 缺轮外推：用上一拍有效 odom 车体速度积分一小段，塞进 EKF 预测。
+                    // 只做预测、不做位置观测；fresh 恢复后用实际增量替换并重新同步。
+                    dx_body = vx_body_filt * dt;
+                    dy_body = vy_body_filt * dt;
+                    extrap_dx_sum += dx_body;
+                    extrap_dy_sum += dy_body;
+                    extrap_ms += dt * 1000.0f;
+                    extrap_active = 1U;
+                    extrapolated = 1U;
+                }
             }
 
             mecanum_pos_ekf_predict(&ekf, dx_body, dy_body, omega_ekf, dt);
@@ -427,6 +461,8 @@ static void Loc_Task(void *arg)
         out.last_update_ms = now;
         out.gyro_ok = gyro_ok;
         out.wheel_ok = wheel_ok;
+        out.extrapolated = extrapolated;
+        out.extrap_ms = (uint16_t)((extrap_ms > 65535.0f) ? 65535.0f : extrap_ms);
         out.valid = valid;
         out.dt = dt_used;
         out.flow_ok = flow_ok;

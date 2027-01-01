@@ -79,8 +79,10 @@
 // 最后 10cm 仍回到 4mm，保证 8mm TARGET 判定能收敛。
 #define BOARD_CONTROL_PD_LAT_DEADBAND_M 0.010f
 #define BOARD_CONTROL_PD_LAT_DEADBAND_ZONE_M 0.10f
-#define BOARD_CONTROL_PD_DEADBAND_DEG 0.5f
-#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.05f
+// 2027-01-01：yaw 死区 0.5°/0.05rad/s 在 80Hz 到点处仍会来回修，放宽到 1.0°/0.08rad/s；
+// TARGET 判据仍是 2°/30mm/s，死区不会影响到位判定。
+#define BOARD_CONTROL_PD_DEADBAND_DEG 1.0f
+#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.08f
 #define BOARD_CONTROL_PD_OMEGA_LPF 0.50f
 #define BOARD_CONTROL_PD_OMEGA_SLEW 0.20f
 // 控制器输出死区（LQR/PD 共用）：位置到点附近仍有 EKF 速度噪声/微小误差时，
