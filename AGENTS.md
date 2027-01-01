@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **80Hz 级试验（2027-01-01 19:4x）**：control/EKF 改 12ms（≈83Hz），sync 仍 50Hz（时间累计每
+>   ≥20ms 发一次，非同步拍不占 CAN）；current off、四轮动作 ACK off、odom scale 0.95、slew 0.20。
+>   目标：给 0x36 位置回报 12ms 窗口（100Hz 是 10ms），看 RL fresh 是否稳住；同步帧保留。
+>   已编译烧录，待清场测试；若 TARGET 仍因 yaw 振荡变慢，下一步降 slew/LPF。
+>
 > - **去同步帧首测（2027-01-01 19:3x）**：**失败**。`control move 1000 0` 后约 1.04s `reason=EKF`；
 >   sway `lat=328mm / eyaw=26° / omega=1250`，车实际 yaw 大幅偏转、只走约 0.2~0.4m；TEC0；
 >   abort 时 `fresh=0F/wheel_ok=1`（不是位置 fresh 问题）。四轮 sync=0 不再同时触发，起步

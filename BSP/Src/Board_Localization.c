@@ -22,8 +22,8 @@
 #include <string.h>
 
 // 位置异步查询与控制均为 50Hz。
-// 2027-01-01 100Hz EKF 试验：控制/EKF 都 10ms；关闭控制不用的电流查询帧。
-#define LOC_PERIOD_MS          10U
+// 2027-01-01 80Hz 级试验：12ms≈83Hz EKF；关闭控制不用的电流查询帧。
+#define LOC_PERIOD_MS          12U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U

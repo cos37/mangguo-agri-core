@@ -18,9 +18,9 @@
 #define BOARD_CONTROL_TASK_PRIO    5U
 // 先做 0.5m/s 的 5×1m 精度测试：50Hz 控制/EKF + 50Hz 全同步 + 四轮全应答 + 异步 EKF 查询。
 // 100Hz 全同步已用不动车 hold 验证 EKF 不再 abort，但 TEC 会升到 141，等精度测试后再升级。
-// 2027-01-01 100Hz control + 100Hz EKF + 100Hz sync；关闭电流查询、用双 CAN。
-// 若 TEC 仍高，再退回 sync 50Hz；先验证控制/估计双 100Hz 是否可行。
-#define BOARD_CONTROL_PERIOD_MS    10U
+// 2027-01-01 80Hz 级试验：12ms≈83Hz，EKF 同步 12ms；执行器仍 50Hz sync
+// （时间累计每 ≥20ms 发一次同步速度），减少 0x36 位置回报窗口压力并观察 yaw。
+#define BOARD_CONTROL_PERIOD_MS    12U
 // 用户实测 10 的加速延迟过大；按 Emm42 语义 acc=0 不做加减速曲线，速度指令直接生效。
 #define BOARD_CONTROL_ACC          0U
 // ACC=0 时电机不做曲线；在控制层做快速轮速斜坡（0.5m/s 约 80~100ms 到位），
@@ -119,6 +119,7 @@ static float s_omega_filt;    // PD yaw 的 omega 一阶低通
 static float s_lat_i;         // 横向位置积分（m*s）
 static float s_last_omega_cmd;
 static uint32_t s_loop_last_tick;
+static uint32_t s_sync_acc_ms;
 static uint16_t s_loop_ms;
 static uint16_t s_loop_max_ms;
 static float s_max_lat_err;
@@ -325,6 +326,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_last_omega_cmd = 0.0f;
     s_lat_i = 0.0f;
     s_loop_last_tick = 0U;
+    s_sync_acc_ms = 0U;
     s_loop_ms = 0U;
     s_loop_max_ms = 0U;
     s_max_lat_err = 0.0f;
@@ -841,16 +843,18 @@ static void Board_Control_Task(void *arg)
                 wheel_rpm[i] = target;
             }
         }
-        // 去同步帧试验失败：四轮不同时触发导致起步 yaw 大幅偏转；恢复 50Hz 同步触发。
-        if ((send_cycle & 1U) == 0U)
+        // 80Hz 控制 + 50Hz 同步执行：时间累计每 >=20ms 发一次四轮同步速度，
+        // 非同步拍只更新控制/斜坡，不占 CAN。
+        s_sync_acc_ms += BOARD_CONTROL_PERIOD_MS;
+        (void)send_cycle;
+        if (s_sync_acc_ms >= 20U)
         {
+            s_sync_acc_ms -= 20U;
             if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
             {
-                send_cycle++;
                 continue;
             }
         }
-        send_cycle++;
 
         elapsed = HAL_GetTick() - cmd.start_ms;
         Board_Control_Lock();
