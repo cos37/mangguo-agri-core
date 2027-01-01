@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **100Hz 控制试验（2027-01-01 18:9x）**：control 100Hz + EKF 50Hz + sync 50Hz（每 2 拍发一次）；
+>   F1 3.242s/lat67/eyaw4/omega785、TEC0/missed0；F2 3.136s/lat44/eyaw3/omega813、TEC0/missed0；
+>   B1 3.497s/lat30；B2 2.102s/lat66、TEC138/missed94；B2 后 TEC 高停止，未跑 F3，post TEC76。
+>   **100Hz 无收益**：TARGET 3.14~3.24s 比 50Hz 慢、lat 44~67mm、TEC 更差（B2 138）；
+>   已回退 50Hz（sync 每拍、slew 0.20）并 reset，TEC0、默认 PD。
+>
 > - **横向 1cm 死区 A/B（2027-01-01 18:8x）**：F1 1.847s/lat26/eyaw3/omega1035；F2 2.562s/lat37/eyaw6/omega942；
 >   F3 2.553s/lat79/eyaw5/omega1056；B1 3.183s/lat65、B2 3.150s/lat31；TEC=21/43/25（post 0），missed=84/115/228。
 >   3 次前进平均 lat≈47mm（无死区那次均值约 76mm）、TARGET 均值≈2.32s（无死区≈3.28s）、TEC 更低；
