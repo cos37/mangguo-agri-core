@@ -96,6 +96,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   `ODOM_SCALE=0.95` 不够（按此轮 raw≈1.05，候选 scale 约 0.90，但需修好 fresh/yaw 后再标）。
 >   关 ACK 未根治后轮
 >   位置丢失；下一步需位置查询错拍/50Hz，并查 100Hz 下 yaw 振荡（slew 0.20 在 100Hz 是 50Hz 的 2 倍）。
+>   **根因判断（不是带宽）**：每总线每 10ms 仅 2 位置帧+2 速度帧+1 同步帧，加上 2 个 0x36 回报，
+>   约 7 帧≈0.8kbit→约 80kbps，1Mbps 不到 10%；TEC0。问题是 **Emm42 的 0x36 位置回报延迟/抖动**
+>   大于 10ms，且 `emm42_motor_query_position()` 发下一轮查询时会清 `pos_fresh`，所以 RL 的迟到
+>   回报在这个 10ms 窗口里被视为没有；EKF 要求四轮同一拍 fresh 才 `wheel_ok=1`；停车后 `fresh=0F`
+>   证明应答本身有，只是来不及/被下一轮清掉。应做 50Hz 位置查询或 2 轮/10ms 错拍/带时间戳流水线。
 >
 > - **100Hz control+EKF 首测（2027-01-01 19:1x）**：**失败**。`control move 1000 0` 508ms 后
 >   `reason=EKF`，`fresh=03`（仅 FL/FR，RL/RR 位置未回）、`wheel_ok=0`；EKF 位置停在 0,0 未跟上，
