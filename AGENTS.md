@@ -87,6 +87,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **100Hz control+EKF 首测（2027-01-01 19:1x）**：**失败**。`control move 1000 0` 508ms 后
+>   `reason=EKF`，`fresh=03`（仅 FL/FR，RL/RR 位置未回）、`wheel_ok=0`；EKF 位置停在 0,0 未跟上，
+>   车实际只走约 0.557m；TEC0。停止后 EKF `-0.027,-0.557 yaw=-72°`，odom `-0.074,-0.555 yaw=-97°`。
+>   初步原因：100Hz 四轮位置查询 + 100Hz 四轮速度/同步过密，后轮位置响应赶不上 10ms 窗口；
+>   已把 sync 降回 50Hz（control/EKF 仍 100Hz、current 仍关闭）并烧录，待清场复测；
+>   若仍 `fresh` 缺后轮，则把位置查询降 50Hz/错拍，而不是继续加 CAN 帧。
+>
 > - **100Hz 控制+估计（2027-01-01 19:0x）**：用户要求 control 100Hz + EKF 100Hz + 双 CAN，关掉控制不用的
 >   电流查询帧；已改 `BOARD_CONTROL_PERIOD_MS=10`、`LOC_PERIOD_MS=10`、sync 100Hz、current query=0；
 >   另按用户实测 actual 0.95m / EKF≈0.994m 加 `BOARD_ODOM_SCALE=0.95`（odom/EKF 位置和速度同缩放）。

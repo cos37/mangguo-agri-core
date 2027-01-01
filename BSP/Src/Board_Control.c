@@ -840,12 +840,17 @@ static void Board_Control_Task(void *arg)
                 wheel_rpm[i] = target;
             }
         }
-        // 50Hz 稳定基线：每拍四轮同步触发，四轮应答异步回传。
-        (void)send_cycle;
-        if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
+        // 100Hz 控制/EKF、50Hz 执行器：每 2 拍发一次四轮同步速度，减少 CAN 帧，
+        // 给 100Hz 的四轮位置查询让出响应时间（上一次 100Hz sync 时 rear 位置 fresh 丢）。
+        if ((send_cycle & 1U) == 0U)
         {
-            continue;
+            if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
+            {
+                send_cycle++;
+                continue;
+            }
         }
+        send_cycle++;
 
         elapsed = HAL_GetTick() - cmd.start_ms;
         Board_Control_Lock();
