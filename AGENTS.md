@@ -87,6 +87,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **100Hz control+EKF + 关动作回复 首测（2027-01-01 19:2x）**：precheck `fresh=0F/wheel_ok=1`；
+>   `TARGET` **8.686s**，loop=10ms/max=10ms，final error 0/1mm，sway lat63/eyaw4/omega1343，
+>   TEC0，missed=434。**位置约 1.5s 已到 1m**（x=996mm），但 yaw/omega 在目标处 ±1000 振荡，
+>   到 8.686s 才满足 TARGET 判据。约 1.5s 后 `fresh=0B`（RL 未回）/`wheel_ok=0`，EKF 位置停在
+>   996mm；post EKF yaw≈0° vs odom yaw=-14.8°，实际距离/航向待用户测量。关 ACK 未根治后轮
+>   位置丢失；下一步需位置查询错拍/50Hz，并查 100Hz 下 yaw 振荡（slew 0.20 在 100Hz 是 50Hz 的 2 倍）。
+>
 > - **100Hz control+EKF 首测（2027-01-01 19:1x）**：**失败**。`control move 1000 0` 508ms 后
 >   `reason=EKF`，`fresh=03`（仅 FL/FR，RL/RR 位置未回）、`wheel_ok=0`；EKF 位置停在 0,0 未跟上，
 >   车实际只走约 0.557m；TEC0。停止后 EKF `-0.027,-0.557 yaw=-72°`，odom `-0.074,-0.555 yaw=-97°`。
