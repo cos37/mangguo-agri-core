@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **加速 0.5 前进 1m（2027-01-02 00:3x）**：用户放回起点后先跑前进：`TARGET` **3.633s**，
+>   final error 5/1mm，`sway lat9mm/eyaw1°/omega495`，TEC0，fresh0F；EKF
+>   `x=0.784,y=0.612` vs odom `x=0.793,y=0.599`（一致）。实际前进距离待用户测量；
+>   车现在停在 +1m 目标处，量完前进后要再跑倒车 1m，才能对比“加速 0.5 是否让倒车
+>   从 95cm 变好”。当前 EKF off、control IDLE、TEC0、LED ON。
+>
 > - **回退方向 scale / 加速 0.5 A/B（2027-01-02 00:2x）**：用户指出不能单纯按负方向缩放，
 >   怀疑正反向**加速/减速滑移**不同。已**回退** `BOARD_ODOM_SCALE_REV` 和
 >   `Board_Localization` 里的反向缩放，正反向统一 1.04；改测加速度：
