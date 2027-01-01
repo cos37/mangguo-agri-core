@@ -66,7 +66,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
-> **2027-01-01 22:2x：心形速度曲线 heart_vel（已编译，未烧录）**：
+> **2027-01-01 22:2x：心形速度曲线 heart_vel（已编译并烧录，Verified OK）**：
 > - 用户要求心形按“形状方程 → 当前时刻/位置 → 斜率 → 速度填设定值”做速度曲线；已实现：
 >   `control shape heart_vel [width_mm 300..1600] [speed_mm_s 50..900]`（默认 800/300）。
 > - 方程：`x_std=16 sin^3 t`、`y_std=13cos t-5cos2t-2cos3t-cos4t`；映射
@@ -78,7 +78,8 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   总超时 120s；测试 10ms 轮询。速度上限 0.9m/s；加速度限幅 0.5m/s² 未改，尖点会按控制能力圆滑。
 > - 构建 `text 169296 / data 41496 / bss 67176`（bss +512 是弧长表），无 warning；
 >   主机 `Test/shape_path` PASS；`test_shape_run` 增加 heart_vel 模拟，完美 mock 下 closure 1.9mm / maxerr 5.4mm。
-> - **未烧录**（用户未要求烧；板上仍是连续换向形状版 `8417273`）；本轮未发运动/串口命令。
+> - 用户说“烧录吧”后已烧录（Verified OK，代码 `0896bcb`），板子复位运行；
+>   烧录后未发运动/串口命令。
 > - 结果增加 `speed_mm_s`；`control shape status` 的 config 显示 speed（heart_vel 的 leg_timeout 固定 120000）。
 >
 > **2027-01-01 22:1x：形状测试段间连续换向（已编译并烧录，Verified OK）**：
@@ -1252,7 +1253,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 - **2027-01-01（心形速度曲线）**：新增 `Board_Shape_HeartAt()`（心形方程位置/导数）、`Board_Control_UpdateVelocity()`；
   `control shape heart_vel [width_mm] [speed_mm_s]` 用弧长表按固定速度推进参考点、方程切线方向 + 位置误差方向修正，
-  速度幅值固定；最后 500ms 回心尖。构建 `text 169296/data 41496/bss 67176`，**未烧录**；
+  速度幅值固定；最后 500ms 回心尖。构建 `text 169296/data 41496/bss 67176`，**已烧录 Verified OK**；
   `Test/shape_path` PASS（heart_vel mock：closure 1.9mm / maxerr 5.4mm）。
 - **2027-01-01（形状连续换向）**：新增 `Board_Control_UpdateTarget()`（运行中更新位置目标，不 Stop/预检/disable），
   `control shape` 改为第一段一次预检、之后 20mm 内连续切下一段、最后一段 TARGET 停车；`Board_ControlTest`
