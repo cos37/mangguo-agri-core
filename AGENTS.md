@@ -87,6 +87,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **加速 1.0m/s² 后 5×1 往返（2027-01-01 23:1x）**：`BOARD_CONTROL_CMD_ACCEL_MPS2`
+>   1.5→**1.00**（减速度仍 4.0），用户把车放回起点后复测。10/10 TARGET，TEC0，fresh0F；
+>   前向 T≈3.1~3.6s、回向 T≈3.5~3.7s；final EKF `x=-36,y=38` vs target `x=-33,y=33`，
+>   error 3/4mm；**target 自身已漂到 (-33,33)，闭合误差约 5cm**；**回程横向仍大**：
+>   max|lat| 61/93/68/34/56mm，eyaw 4~7°、omega 最高 1107。降加速**没有消除回程横向误差**，
+>   说明 +20cm 不单是起步冲；实际终点距离待用户测量。odom yaw=-91° vs EKF -37.5°（漂移 54°）。
+>   下一步若实际仍偏大，重点查回程横向/航向耦合、反向 odom/scale，而不是继续降加速。
+>
 > - **5×1m 往返 + LED/按键固件（2027-01-01 23:0x）**：
 >   - **LED**：新增 `Board_Led`（PC13 LED2 高=亮）+ shell `led [on|off|toggle|status]`；
 >     启动默认点亮；**KEY1 切换、KEY2 强制亮、KEY3 强制灭**（EXTI 下降沿 + 60ms 消抖）。
