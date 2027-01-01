@@ -109,6 +109,11 @@ void Board_Control_Init(void);
 // 到达目标附近并稳定约 300ms 后自动停车；超时也停车。
 int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms);
 
+// 连续路径：位置模式运行中只更新世界系目标，不停止/不重新使能/不重新预检。
+// 用于形状测试在段间快速换向；保留当前 yaw_ref 与速度连续性。
+// 返回 BOARD_CONTROL_OK；若当前未处于位置模式运行则返回 BOARD_CONTROL_ERR_NOT_READY。
+int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms);
+
 // 车体系速度模式：vx、vy 单位 m/s；yaw 保持当前值；超时停车。
 int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms);
 

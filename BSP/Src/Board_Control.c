@@ -107,6 +107,7 @@ typedef struct
     float vy_ff;
     uint32_t timeout_ms;
     uint32_t start_ms;
+    uint32_t epoch;             // 每次目标更新递增；控制任务据此复位 settle/横向积分
 } Board_Control_Command_t;
 
 static TaskHandle_t s_task;
@@ -340,6 +341,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_cmd.vy_ff = vy_ff;
     s_cmd.timeout_ms = timeout_ms;
     s_cmd.start_ms = HAL_GetTick();
+    s_cmd.epoch++;
     s_status.active = 1U;
     s_status.mode = (uint8_t)mode;
     s_status.reason = (uint8_t)BOARD_CONTROL_REASON_NONE;
@@ -452,6 +454,39 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     y_ref = loc.y + s * dx_m + c * dy_m;
     return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, x_ref, y_ref,
                                loc.yaw, 0.0f, 0.0f, timeout_ms, 1U, 0U);
+}
+
+int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms)
+{
+    if (!isfinite(x_ref) || !isfinite(y_ref) || (timeout_ms < 100U))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    if (s_ready == 0U)
+    {
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+
+    Board_Control_Lock();
+    if ((s_status.active == 0U) ||
+        (s_cmd.mode != BOARD_CONTROL_MODE_POSITION))
+    {
+        Board_Control_Unlock();
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+    s_cmd.x_ref = x_ref;
+    s_cmd.y_ref = y_ref;
+    s_cmd.timeout_ms = timeout_ms;
+    s_cmd.start_ms = HAL_GetTick();
+    s_cmd.auto_stop = 1U;
+    s_cmd.epoch++;
+    s_status.reason = (uint8_t)BOARD_CONTROL_REASON_NONE;
+    s_status.timeout_ms = timeout_ms;
+    s_status.x_ref = x_ref;
+    s_status.y_ref = y_ref;
+    s_status.elapsed_ms = 0U;
+    Board_Control_Unlock();
+    return BOARD_CONTROL_OK;
 }
 
 int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
@@ -646,6 +681,7 @@ uint8_t Board_Control_GetController(void)
 static void Board_Control_Task(void *arg)
 {
     uint32_t send_cycle = 0U;
+    uint32_t last_epoch = 0U;
 
     (void)arg;
 
@@ -686,6 +722,13 @@ static void Board_Control_Task(void *arg)
         Board_Control_Lock();
         cmd = s_cmd;
         Board_Control_Unlock();
+        if (cmd.epoch != last_epoch)
+        {
+            // 连续换向：目标更新后清掉旧目标的 settle/横向积分，但保留速度斜坡连续性。
+            last_epoch = cmd.epoch;
+            s_settle_active = 0U;
+            s_lat_i = 0.0f;
+        }
         if (cmd.mode == BOARD_CONTROL_MODE_IDLE)
         {
             continue;
@@ -1025,6 +1068,9 @@ static void Board_Control_Task(void *arg)
         elapsed = HAL_GetTick() - cmd.start_ms;
         Board_Control_Lock();
         s_status.elapsed_ms = elapsed;
+        s_status.x_ref = cmd.x_ref;
+        s_status.y_ref = cmd.y_ref;
+        s_status.yaw_ref = cmd.yaw_ref;
         s_status.x = loc.x;
         s_status.y = loc.y;
         s_status.yaw = loc.yaw;

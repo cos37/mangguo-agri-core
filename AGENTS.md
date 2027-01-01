@@ -66,6 +66,23 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2027-01-01 22:1x：形状测试段间连续换向（已编译，未烧录；用户先玩上一版）**：
+> - 用户反馈“涉及换向，状态转换速度太慢，不能浪费时间在换向上”；本轮优化：
+>   - `Board_Control_UpdateTarget(x_ref,y_ref,timeout)`：位置模式运行中只更新世界系目标，
+>     **不 Stop / 不重新 Enable / 不 Preflight / 不 disable**；保留 yaw_ref 与速度斜坡连续性；
+>     `cmd.epoch` 让控制任务在目标更新时清掉旧目标的 settle 和横向积分。
+>   - `control shape` 连续执行：第一段 `StartMove` **只做一次预检**；到当前目标点 **20mm 内**
+>     用 `UpdateTarget` 切下一段，不再等 TARGET/300ms settle/120ms；**只有最后一段**正常 TARGET 停车；
+>     测试任务 10ms 轮询。极少数没赶上切换就 TARGET 的中间点退回 `StartMove`（含预检）保底。
+>   - 只去掉段间状态切换，**未改加速度/减速度限幅或位置环参数**；拐点减速仍由现有 PD+FF 决定。
+>     切换半径取 20mm（心形最短段约 27mm，避免跳过短段）；`max_leg_err` 会包含该 20mm 通过半径，
+>     不是原来的 8mm 到位误差；最终 closure 仍按真实终点测。
+> - 构建 `text 166664 / data 41496 / bss 66664`，无 warning；**未烧录**（用户要求先别烧，板上仍是上一版 `93a2d39`）。
+> - 主机测试：`Test/shape_path` 两个测试 PASS（`test_shape_run` 用连续 UpdateTarget mock 验证 4/5/24 段）；
+>   修了 host 测试 `vTaskDelete` 用 longjmp 的 Windows 偶发崩溃（改为任务函数自然返回），200/200 稳定。
+>   `test_control` 仍因旧 `ms==20` 失败（非本轮）。
+> - 用户当前在玩上一版逐段停车的形状；**本轮未发运动/串口命令、未烧录**；等用户说烧再烧。
+>
 > **2027-01-01 21:5x：矩形/五角星/心形测试命令已上板（光流先放着）**：
 > - 用户要求先不调光流，新增 `control shape` 测试；本轮**已编译并烧录（Verified OK）**，
 >   本次烧录同时包含上一轮的光流 raw/calc 诊断。
@@ -85,9 +102,9 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 > - 主机测试新增 `Test/shape_path`（`make run`）：几何测试 PASS（闭合、星 5 段等长、心形宽/前方范围）；
 >   `test_shape_run` 用完美 mock 控制器验证 4/5/24 段路径与坐标变换 PASS。
 >   `test_control` 仍因旧 `ms==20`（实际 12ms）失败，**非本轮改动**。
-> - 注意：`control shape` 只是逐段 `StartMove`（每段到位后 120ms），不是连续轨迹；
->   默认 rect 范围向前约 1m/向左 0.6m、star 约向前 0.72m/向右 0.62m、heart 约向前 0.71m/左右 0.4m。
->   测试前确认 `ekf start` 并清场；机器人起点就是形状的起点/定向。
+> - 注意：**[初版]** `control shape` 是逐段 `StartMove`（每段到位后 120ms），不是连续轨迹；
+>   22:1x 已改为段间连续换向（见上）。默认 rect 范围向前约 1m/向左 0.6m、star 约向前 0.72m/向右 0.62m、
+>   heart 约向前 0.71m/左右 0.4m。测试前确认 `ekf start` 并清场；机器人起点就是形状的起点/定向。
 >
 > **2027-01-01 21:3x：光流消费诊断版（接替会话；已编译未烧录，暂时不实车）**：
 > - 上一轮 5×1 实际 +4cm 已提交 `2635809`。车当前 control IDLE / EKF off / CAN TEC0 / LED ON，停在 5×1 终点。
@@ -998,7 +1015,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
-| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) / [Board_ShapePath.c](BSP/Src/Board_ShapePath.c) | 自动路径测试任务：方波（`control test`）与矩形/五角星/心形（`control shape`）；几何纯函数在 Board_ShapePath（无 HAL/RTOS）；记录每段/每圈/最终精度；按需创建、结束自删；主机测试在 `Test/shape_path` |
+| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) / [Board_ShapePath.c](BSP/Src/Board_ShapePath.c) | 自动路径测试任务：方波（`control test`）与矩形/五角星/心形（`control shape`）；形状段间用 `Board_Control_UpdateTarget` 连续换向（20mm 内切点、最后一段 TARGET），方波保持逐段 `StartMove`；几何纯函数在 Board_ShapePath（无 HAL/RTOS）；记录每段/每圈/最终精度；按需创建、结束自删；主机测试在 `Test/shape_path` |
 | [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz、PD+FF 默认、0.3m/s 临时调试；LQR 可选）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m/0.3m 直行横移闭环通过 |
 | [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
@@ -1216,6 +1233,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-01（形状连续换向）**：新增 `Board_Control_UpdateTarget()`（运行中更新位置目标，不 Stop/预检/disable），
+  `control shape` 改为第一段一次预检、之后 20mm 内连续切下一段、最后一段 TARGET 停车；`Board_ControlTest`
+  保留方波原行为。构建 `text 166664/data 41496/bss 66664`，**未烧录**（用户要求先别烧）；
+  `Test/shape_path` 两个测试 PASS，修 host longjmp 偶发崩溃后 200/200 稳定。
 - **2027-01-01（形状测试命令）**：新增 `Board_ShapePath` 纯几何路径与 `control shape rect|star|heart|status|stop`；
   `Board_ControlTest` 支持 4/5/24 段形状并保持 `control test` 方波行为；`control stop`/`yaw stop` 也会停测试任务。
   构建 `text 165296 / data 41496 / bss 66664`，已烧录 Verified OK；`Test/shape_path` 几何与 mock 路径执行测试 PASS；

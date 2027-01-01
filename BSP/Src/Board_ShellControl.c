@@ -120,6 +120,8 @@ static void ShellControl_ShapeHelp(Shell *shell)
                "       control shape status | stop; 起点=当前位姿, +x=当前前方, +y=当前左方\r\n");
     shellPrint(shell,
                "       defaults: rect 1000x600, star/heart 800; leg_ms=30000\r\n");
+    shellPrint(shell,
+               "       continuous: 段间 20mm 内切下一目标, 不重新预检/停车; 最后一段 TARGET 停车\r\n");
 }
 
 static int ShellControl_ShapeStart(Shell *shell, Board_Shape_t shape, const char *name,

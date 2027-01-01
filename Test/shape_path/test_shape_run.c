@@ -9,12 +9,10 @@
 #include "task.h"
 #include <assert.h>
 #include <math.h>
-#include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
 
 static HostTask task_fn;
-static jmp_buf finished;
 static uint32_t now;
 static float loc_x;
 static float loc_y;
@@ -22,6 +20,8 @@ static float loc_yaw;
 static float target_x[BOARD_SHAPE_MAX_POINTS];
 static float target_y[BOARD_SHAPE_MAX_POINTS];
 static uint32_t target_count;
+static uint8_t control_active;
+static uint32_t target_ms;
 
 uint32_t HAL_GetTick(void) { return now; }
 
@@ -33,11 +33,20 @@ BaseType_t host_create(HostTask fn, const char *name, TaskHandle_t *handle)
     return pdPASS;
 }
 
-void vTaskDelay(uint32_t ms) { now += ms; }
+void vTaskDelay(uint32_t ms)
+{
+    now += ms;
+    // 完美控制器：到达目标 300ms 后自动 TARGET 停止；连续段在到点前被 UpdateTarget 重设。
+    if ((control_active != 0U) && ((now - target_ms) >= 300U))
+    {
+        control_active = 0U;
+    }
+}
 void vTaskDelete(TaskHandle_t handle)
 {
+    // 真实固件里这是任务最后一句、不返回；host 让任务函数自然返回即可，
+    // 避免 Windows setjmp/longjmp 跨 SEH 帧偶发崩溃。
     (void)handle;
-    longjmp(finished, 1);
 }
 
 uint8_t Board_Localization_IsEnabled(void) { return 1U; }
@@ -68,16 +77,41 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     target_x[target_count] = loc_x;
     target_y[target_count] = loc_y;
     target_count++;
+    control_active = 1U;
+    target_ms = now;
     return BOARD_CONTROL_OK;
 }
 
-void Board_Control_Stop(void) {}
-void Board_Control_StopWithReason(Board_Control_Reason_t reason) { (void)reason; }
-uint8_t Board_Control_IsActive(void) { return 0U; }
+int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    if (control_active == 0U)
+    {
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+    assert(target_count < BOARD_SHAPE_MAX_POINTS);
+    loc_x = x_ref;
+    loc_y = y_ref;
+    target_x[target_count] = loc_x;
+    target_y[target_count] = loc_y;
+    target_count++;
+    target_ms = now;
+    return BOARD_CONTROL_OK;
+}
+
+void Board_Control_Stop(void) { control_active = 0U; }
+void Board_Control_StopWithReason(Board_Control_Reason_t reason)
+{
+    (void)reason;
+    control_active = 0U;
+}
+uint8_t Board_Control_IsActive(void) { return control_active; }
 uint8_t Board_Control_GetStatus(Board_Control_Status_t *out)
 {
     memset(out, 0, sizeof(*out));
-    out->reason = BOARD_CONTROL_REASON_TARGET;
+    out->active = control_active;
+    out->reason = (control_active != 0U) ? BOARD_CONTROL_REASON_NONE
+                                         : BOARD_CONTROL_REASON_TARGET;
     return 1U;
 }
 
@@ -115,10 +149,7 @@ static void run_shape(Board_Shape_t shape, float size_a, float size_b)
     // A second start while running must be rejected before touching the point arrays.
     assert(Board_ControlTest_StartShape(BOARD_SHAPE_HEART, 0.8f, 0.0f, 30000U) == -1);
 
-    if (setjmp(finished) == 0)
-    {
-        task_fn(NULL);
-    }
+    task_fn(NULL);
 
     assert(Board_ControlTest_IsActive() == 0U);
     assert(Board_ControlTest_GetResult(&result) == 1U);

@@ -250,7 +250,10 @@ edit> quit
 形状测试：`control shape rect [w_mm] [h_mm] [leg_ms]`、`control shape star [diam_mm] [leg_ms]`、
 `control shape heart [width_mm] [leg_ms]`。起点为当前位姿，局部坐标 +x=当前前方、+y=当前左方；
 矩形从起点向前 W 再向左 H，五角星为 5 段一笔画（起点=左下顶点），心形为 24 段折线（起点=下尖）；
-三种都闭合回起点。默认 rect 1000×600、star/heart 800、leg_ms=30000；
+三种都闭合回起点。默认 rect 1000×600、star/heart 800、leg_ms=30000。
+形状采用**连续换向**：第一段做一次预检，之后到当前目标点 20mm 内直接更新下一目标
+（`Board_Control_UpdateTarget`，不重新 Stop/预检/使能、不等 300ms settle/120ms），
+只有最后一段正常 TARGET 停车；因此 `max_leg_err` 含 20mm 通过半径，不是 8mm 到位误差。
 `control shape status` 查看，`control shape stop` 或 `control stop` 中止（多段测试不会在下一段自动重启）。
 
 示例：

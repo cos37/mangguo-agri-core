@@ -11,6 +11,10 @@
 
 #define TEST_TASK_STACK_WORDS 512U
 #define TEST_TASK_PRIO        4U
+// 形状连续路径：离目标点小于该半径就切到下一段（不再等 TARGET/预检/120ms）。
+// 心形最短段约 27mm（默认 800mm 宽），20mm 可保留这些短段不跳过。
+#define TEST_SHAPE_SWITCH_M   0.02f
+#define TEST_SHAPE_POLL_MS    10U
 
 static Board_ControlTest_Result_t s_result;
 static TaskHandle_t s_task;
@@ -135,6 +139,198 @@ static void Test_Fail(uint8_t loop, uint8_t leg, int8_t reason)
     }
 }
 
+static int8_t Test_MapMoveError(int rc)
+{
+    if (rc == BOARD_CONTROL_ERR_EKF)
+    {
+        return (int8_t)BOARD_CONTROL_REASON_EKF;
+    }
+    if (rc == BOARD_CONTROL_ERR_BUS)
+    {
+        return (int8_t)BOARD_CONTROL_REASON_BUS;
+    }
+    return (int8_t)rc;
+}
+
+// 形状连续执行：第一段用 StartMove（唯一一次预检），之后每到一个点前 20mm 就用
+// UpdateTarget 切下一段，保持控制器 active、不 Stop/不重新预检/不等 300ms settle。
+// 只有最后一段让控制器正常 TARGET 停车。极少数没赶上切换就 TARGET 的点退回 StartMove。
+static void Test_RunShapeContinuous(uint32_t start_ms, float origin_x,
+                                    float origin_y, float origin_yaw)
+{
+    uint8_t leg = 0U;
+    uint32_t leg_deadline;
+    float min_dist;
+    float cur_x;
+    float cur_y;
+    float cur_yaw;
+    float target_x = 0.0f;
+    float target_y = 0.0f;
+
+    s_result.phase = BOARD_TEST_START;
+    s_result.leg = 0U;
+    s_result.start_rc = 0;
+    s_result.elapsed_ms = HAL_GetTick() - start_ms;
+    if ((s_legs_total == 0U) || (Test_GetPose(&cur_x, &cur_y, &cur_yaw) == 0U))
+    {
+        Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+        return;
+    }
+    Test_LoopTargetWorld(origin_x, origin_y, origin_yaw,
+                         s_point_x[1], s_point_y[1], &target_x, &target_y);
+    {
+        float dx;
+        float dy;
+        int rc;
+
+        Test_WorldDeltaToBody(cur_x, cur_y, cur_yaw, target_x, target_y, &dx, &dy);
+        rc = Board_Control_StartMove(dx, dy, s_leg_timeout_ms);
+        s_result.start_rc = (int8_t)rc;
+        if (rc != BOARD_CONTROL_OK)
+        {
+            Test_Fail(0U, 0U, Test_MapMoveError(rc));
+            return;
+        }
+    }
+    s_result.phase = BOARD_TEST_RUN;
+    leg_deadline = HAL_GetTick() + s_leg_timeout_ms + 3000U;
+    min_dist = 1e9f;
+
+    for (;;)
+    {
+        Board_Control_Status_t st;
+        float dist;
+        uint32_t now;
+
+        if ((s_stop_request != 0U) || (Board_Localization_IsEnabled() == 0U))
+        {
+            Test_Fail(0U, leg, (int8_t)BOARD_CONTROL_REASON_USER);
+            return;
+        }
+        now = HAL_GetTick();
+        if ((int32_t)(now - leg_deadline) >= 0)
+        {
+            Test_Fail(0U, leg, (int8_t)BOARD_CONTROL_REASON_USER);
+            return;
+        }
+        Test_SamplePower(now, 0U);
+        s_result.elapsed_ms = now - start_ms;
+        if (Test_GetPose(&cur_x, &cur_y, &cur_yaw) == 0U)
+        {
+            Test_Fail(0U, leg, (int8_t)BOARD_CONTROL_REASON_EKF);
+            return;
+        }
+        dist = hypotf(target_x - cur_x, target_y - cur_y);
+        if (dist < min_dist)
+        {
+            min_dist = dist;
+        }
+
+        if (Board_Control_IsActive() == 0U)
+        {
+            if (Board_Control_GetStatus(&st) == 0U)
+            {
+                Test_Fail(0U, leg, (int8_t)BOARD_CONTROL_REASON_EKF);
+                return;
+            }
+            if ((leg == (uint8_t)(s_legs_total - 1U)) &&
+                (st.reason == (uint8_t)BOARD_CONTROL_REASON_TARGET))
+            {
+                if (st.max_yaw_err > s_result.max_leg_yaw_rad)
+                {
+                    s_result.max_leg_yaw_rad = st.max_yaw_err;
+                }
+                if (min_dist > s_result.max_leg_err_m)
+                {
+                    s_result.max_leg_err_m = min_dist;
+                }
+                s_result.legs_done++;
+                s_result.loops_done = 1U;
+                s_result.phase = BOARD_TEST_CLOSURE;
+                return;
+            }
+            if ((leg < (uint8_t)(s_legs_total - 1U)) &&
+                (st.reason == (uint8_t)BOARD_CONTROL_REASON_TARGET))
+            {
+                float dx;
+                float dy;
+                int rc;
+
+                if (min_dist > s_result.max_leg_err_m)
+                {
+                    s_result.max_leg_err_m = min_dist;
+                }
+                s_result.legs_done++;
+                leg++;
+                s_result.leg = leg;
+                Test_LoopTargetWorld(origin_x, origin_y, origin_yaw,
+                                     s_point_x[leg + 1U], s_point_y[leg + 1U],
+                                     &target_x, &target_y);
+                Test_WorldDeltaToBody(cur_x, cur_y, cur_yaw, target_x, target_y,
+                                      &dx, &dy);
+                rc = Board_Control_StartMove(dx, dy, s_leg_timeout_ms);
+                s_result.start_rc = (int8_t)rc;
+                if (rc != BOARD_CONTROL_OK)
+                {
+                    Test_Fail(0U, leg, Test_MapMoveError(rc));
+                    return;
+                }
+                leg_deadline = HAL_GetTick() + s_leg_timeout_ms + 3000U;
+                min_dist = 1e9f;
+                vTaskDelay(pdMS_TO_TICKS(TEST_SHAPE_POLL_MS));
+                continue;
+            }
+            Test_Fail(0U, leg, (int8_t)st.reason);
+            return;
+        }
+
+        if ((leg < (uint8_t)(s_legs_total - 1U)) &&
+            (dist <= TEST_SHAPE_SWITCH_M))
+        {
+            int rc;
+
+            if (min_dist > s_result.max_leg_err_m)
+            {
+                s_result.max_leg_err_m = min_dist;
+            }
+            s_result.legs_done++;
+            leg++;
+            s_result.leg = leg;
+            Test_LoopTargetWorld(origin_x, origin_y, origin_yaw,
+                                 s_point_x[leg + 1U], s_point_y[leg + 1U],
+                                 &target_x, &target_y);
+            rc = Board_Control_UpdateTarget(target_x, target_y, s_leg_timeout_ms);
+            if (rc != BOARD_CONTROL_OK)
+            {
+                float dx;
+                float dy;
+
+                // UpdateTarget 失败通常是控制器刚好在本拍停了；退回 StartMove 重建。
+                Test_WorldDeltaToBody(cur_x, cur_y, cur_yaw, target_x, target_y,
+                                      &dx, &dy);
+                rc = Board_Control_StartMove(dx, dy, s_leg_timeout_ms);
+                if (rc != BOARD_CONTROL_OK)
+                {
+                    Test_Fail(0U, leg, Test_MapMoveError(rc));
+                    return;
+                }
+            }
+            s_result.start_rc = (int8_t)rc;
+            if ((Board_Control_GetStatus(&st) != 0U) &&
+                (st.max_yaw_err > s_result.max_leg_yaw_rad))
+            {
+                s_result.max_leg_yaw_rad = st.max_yaw_err;
+            }
+            leg_deadline = HAL_GetTick() + s_leg_timeout_ms + 3000U;
+            min_dist = 1e9f;
+            vTaskDelay(pdMS_TO_TICKS(TEST_SHAPE_POLL_MS));
+            continue;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(TEST_SHAPE_POLL_MS));
+    }
+}
+
 static void Test_Task(void *arg)
 {
     uint32_t start_ms = HAL_GetTick();
@@ -165,6 +361,12 @@ static void Test_Task(void *arg)
         {
             s_result.vbus_rest_mv[pi] = s_result.vbus_min_mv[pi];
         }
+    }
+
+    if (s_result.shape != (uint8_t)BOARD_SHAPE_SQUARE)
+    {
+        Test_RunShapeContinuous(start_ms, start_x, start_y, start_yaw);
+        goto done;
     }
 
     for (loop = 0U; loop < s_loops; loop++)
@@ -319,6 +521,12 @@ done:
             s_result.closure_m = hypotf(end_x - s_result.start_x, end_y - s_result.start_y);
             s_result.yaw_drift_rad = Test_Wrap(end_yaw - s_result.start_yaw);
         }
+    }
+    if ((s_result.shape != (uint8_t)BOARD_SHAPE_SQUARE) &&
+        (s_result.loops_done > 0U))
+    {
+        s_result.loop_closure_m[0] = s_result.closure_m;
+        s_result.loop_yaw_rad[0] = s_result.yaw_drift_rad;
     }
     s_result.elapsed_ms = HAL_GetTick() - start_ms;
     s_result.done = 1U;

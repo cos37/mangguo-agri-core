@@ -273,7 +273,7 @@ USART1 115200 8N1 接串口终端，回车即可。常用命令：
 | `control status` | 控制器、目标、位姿、误差、速度指令与终止原因 |
 | `control trace` | 停车后读取最近 40 次定位检查，区分起步、预检和运行中止。详见 [定位文档第 4 节](Docs/Localization.md) |
 | `control test [loops] [dist_mm] [leg_ms]` / `control test status` / `control test stop` | 自动方波精度测试：前/左/后/右各 D，循环 N 次（默认 5×1000mm）；status 看每段/每圈/最终漂移 |
-| `control shape rect [w_mm] [h_mm] [leg_ms]` / `control shape star [diam_mm] [leg_ms]` / `control shape heart [width_mm] [leg_ms]` | 自动跑矩形/五角星/心形；起点=当前位姿与 yaw，路径闭合回起点；默认 rect 1000×600、star/heart 800、leg 30000ms |
+| `control shape rect [w_mm] [h_mm] [leg_ms]` / `control shape star [diam_mm] [leg_ms]` / `control shape heart [width_mm] [leg_ms]` | 自动跑矩形/五角星/心形；起点=当前位姿与 yaw，路径闭合回起点；段间 20mm 内连续换下一段（不逐点停车/重新预检），最后一段正常停车；默认 rect 1000×600、star/heart 800、leg 30000ms |
 | `control shape status` / `control shape stop` | 形状测试进度/结果（同 `control test status`）/ 中止（多段时下一段不会自动启动） |
 | `control move <dx_mm> <dy_mm> [ms]` | 相对当前车体直行/横行（dx 前、dy 左），到位自动停；默认 10000 ms |
 | `control vel <vx_mm_s> <vy_mm_s> [ms]` | 车体系速度模式（yaw 保持），超时停；默认 3000 ms |
