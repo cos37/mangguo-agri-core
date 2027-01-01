@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **去同步帧首测（2027-01-01 19:3x）**：**失败**。`control move 1000 0` 后约 1.04s `reason=EKF`；
+>   sway `lat=328mm / eyaw=26° / omega=1250`，车实际 yaw 大幅偏转、只走约 0.2~0.4m；TEC0；
+>   abort 时 `fresh=0F/wheel_ok=1`（不是位置 fresh 问题）。四轮 sync=0 不再同时触发，起步
+>   轮速时序差在 1m/s+大电流下放大成 yaw 扰动。**同步帧不能省**，已恢复 50Hz sync 并烧录。
+>   下一步仍是位置查询 50Hz/错拍 + 100Hz yaw slew/LPF，而不是去掉同步。
+>
 > - **去同步帧试验（2027-01-01 19:0x）**：用户提议去掉 FF66 同步帧；已把控制循环和 preflight 都改为
 >   `Board_Motor_SetWheelRpmStream`（四轮 sync=0，收到即执行；`EnableAll(1,0)` 不等 ACK），
 >   控制里不再发 FF66；bench 的同步 API 保留。已编译烧录，待清场测试；看 RL 的 0x36 fresh 是否

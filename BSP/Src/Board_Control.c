@@ -256,14 +256,14 @@ static int Board_Control_Preflight(void)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
-    // 2027-01-01 去同步帧试验：enable 和零速都用 sync=0/不等 ACK，不再发 FF66。
-    if (Board_Motor_EnableAll(1U, 0U) != 0)
+    // 2027-01-01 去同步帧试验失败（约 1s 内 yaw 26°、lat 328mm、reason=EKF）；恢复 sync 预检。
+    if (Board_Motor_EnableAll(1U, 1U) != 0)
     {
         (void)Board_Motor_StopAll();
         (void)Board_Motor_EnableAll(0U, 0U);
         return BOARD_CONTROL_ERR_BUS;
     }
-    if (Board_Motor_SetWheelRpmStream(zero, BOARD_CONTROL_ACC) != 0)
+    if (Board_Motor_SetWheelRpmSync(zero, BOARD_CONTROL_ACC, 1U) != 0)
     {
         (void)Board_Motor_StopAll();
         (void)Board_Motor_EnableAll(0U, 0U);
@@ -841,13 +841,16 @@ static void Board_Control_Task(void *arg)
                 wheel_rpm[i] = target;
             }
         }
-        // 2027-01-01 去同步帧试验：四轮直接流式速度（sync=0，收到即执行），
-        // 不再每拍/隔拍发 FF66；看 RL 的 0x36 位置回报是否更容易跟上 100Hz。
-        (void)send_cycle;
-        if (Board_Motor_SetWheelRpmStream(wheel_rpm, BOARD_CONTROL_ACC) != 0)
+        // 去同步帧试验失败：四轮不同时触发导致起步 yaw 大幅偏转；恢复 50Hz 同步触发。
+        if ((send_cycle & 1U) == 0U)
         {
-            continue;
+            if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
+            {
+                send_cycle++;
+                continue;
+            }
         }
+        send_cycle++;
 
         elapsed = HAL_GetTick() - cmd.start_ms;
         Board_Control_Lock();
