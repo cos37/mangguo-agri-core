@@ -69,6 +69,10 @@
 // 到点后仍按 10*e-2*w 打满，形成 yaw 速率极限环）：位置 6mm、yaw 2°、omega 0.20rad/s；
 // omega 做一阶低通，omega_cmd 每拍最多变化 0.20rad/s（50Hz ≈10rad/s²），避免 bang-bang。
 #define BOARD_CONTROL_PD_DEADBAND_M 0.004f
+// 2027-01-01 横向巡航死区 1cm：远离目标时不对 <10mm 的横向误差做微修正，减少来回摆；
+// 最后 10cm 仍回到 4mm，保证 8mm TARGET 判定能收敛。
+#define BOARD_CONTROL_PD_LAT_DEADBAND_M 0.010f
+#define BOARD_CONTROL_PD_LAT_DEADBAND_ZONE_M 0.10f
 #define BOARD_CONTROL_PD_DEADBAND_DEG 0.5f
 #define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.05f
 #define BOARD_CONTROL_PD_OMEGA_LPF 0.50f
@@ -617,8 +621,11 @@ static void Board_Control_Task(void *arg)
                 float ff_y = 0.0f;
                 const float dt_s = (s_loop_ms > 0U) ? ((float)s_loop_ms * 0.001f) : 0.02f;
                 const float rem = hypotf(e_bx, e_by);
+                const float lat_db = (rem < BOARD_CONTROL_PD_LAT_DEADBAND_ZONE_M)
+                                         ? BOARD_CONTROL_PD_DEADBAND_M
+                                         : BOARD_CONTROL_PD_LAT_DEADBAND_M;
                 if (fabsf(e_bx) < BOARD_CONTROL_PD_DEADBAND_M) { e_bx = 0.0f; }
-                if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
+                if (fabsf(e_by) < lat_db) { e_by = 0.0f; }
                 if ((rem > BOARD_CONTROL_PD_DEADBAND_M) && (rem > 0.0f))
                 {
                     float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_DECEL_MPS2 * rem);
