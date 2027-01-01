@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **80Hz 级复测（2027-01-01 20:0x）**：F1 TARGET 4.180s/lat61/eyaw4/omega1084；F2 3.283s/lat23/eyaw2/omega997；
+>   B1 3.633s/lat28；三次 TARGET，TEC0，missed=1/2/3，全程 fresh=0F/wheel_ok=1。
+>   **80Hz fresh 稳、missed 极低**；lat 23~61mm，TARGET 3.3~4.2s。用户实测约 96cm，
+>   EKF 0.998m 仍高估约 4%；`ODOM_SCALE=0.95` 偏大，按 0.96 反算 ideal≈0.914；
+>   **已把 `BOARD_ODOM_SCALE` 改为 0.91 并编译烧录**，待复测实际距离。80Hz 目前是综合最优。
+>
 > - **80Hz 级首测（2027-01-01 19:5x）**：**TARGET 3.108s**，loop=12ms/max=12ms，final 1/3mm，
 >   sway lat=33mm/eyaw=2°/omega=1104，TEC0，missed=153，全程 `fresh=0F/wheel_ok=1`。
 >   对比 100Hz（8.686s/lat63/eyaw4/omega1343/missed434/fresh丢0B）明显改善；lat 33mm 还优于
