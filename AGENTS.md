@@ -87,6 +87,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **yaw 环独立调参命令（2027-01-01 22:0x）**：新增顶层 shell `yaw`：
+>   `yaw status | pid <kp> <kd> [ki] | dyn <slew> <lpf> | db <deg> <omega> | hold [deg] [ms] | step <delta> [ms] | stop | reset`。
+>   运行期 kp/kd/ki/slew/lpf/db；`yaw hold` 绝对目标、`yaw step` 相对当前；`StartYaw` 只锁当前 xy 原地转 yaw，
+>   仍走 preflight/EKF/超时。默认 kp=8/kd=2.5/ki=0/slew=0.20/lpf=0.50/db=1.0°/0.08。
+>   已编译烧录（text 159632/data 41492/bss 66312）。**烧录后 COM8 shell 无回显**：SWD 读 PC 在 Idle/FreeRTOS 任务
+>   在跑，回退 baseline 也复现；疑似 DAP UART/COM8 链路，待用户重插 DAP 后先 `yaw status` 验证。
+>   用户实测上一轮 scale=1.0 实际 **1.04m**，按此 ideal scale≈1.04；等 yaw 调完再改 scale。
+>
 > - **80Hz 外推+死区+scale1.0 首测（2027-01-01 21:5x）**：`TARGET 10.466s`，final 0/0mm，
 >   lat28/eyaw2/omega1076，TEC13，missed500；fresh 采样 0F 4 次 / 0B 7 次，外推 `1/12ms`、`1/24ms`
 >   正常出现，**位置约 2.5s 已到点且无冻结**；但 yaw 在 141~145° 摆、omega ±1000，TARGET 拖到

@@ -2,7 +2,9 @@
 #include "Board_Shell.h"
 #include "Board_Control.h"
 #include "Board_ControlTest.h"
+#include "Board_Localization.h"
 #include "shell.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -466,3 +468,215 @@ static int Shell_CmdControl(int argc, char **argv)
 SHELL_EXPORT_CMD(
     SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
     control, Shell_CmdControl, PD+FF/LQR: status/trace/stop/hold/move/vel/test);
+
+// ---------------------------------------------------------------------------
+// yaw 环独立调参命令（2027-01-01）
+//   yaw status
+//   yaw pid <kp> <kd> [ki]
+//   yaw dyn <slew_rad_s> <lpf 0..1>
+//   yaw db <deg> <omega_rad_s>
+//   yaw hold [target_deg] [timeout_ms]   // 绝对角度；省略=保持当前 yaw
+//   yaw step <delta_deg> [timeout_ms]    // 相对当前 yaw 转动
+//   yaw stop | reset
+// ---------------------------------------------------------------------------
+static int ShellYaw_ParseFloat(const char *text, float *value)
+{
+    char *end = NULL;
+    float parsed;
+
+    if ((text == NULL) || (*text == '\0') || (value == NULL))
+    {
+        return -1;
+    }
+    parsed = strtof(text, &end);
+    if ((end == text) || (*end != '\0') || !isfinite(parsed))
+    {
+        return -1;
+    }
+    *value = parsed;
+    return 0;
+}
+
+static void ShellYaw_Print(Shell *shell)
+{
+    Board_Control_YawPid_t p;
+
+    Board_Control_GetYawPid(&p);
+    shellPrint(shell,
+               "yaw: kp=%ld/100 kd=%ld/100 ki=%ld/100 slew=%ld/1000 lpf=%ld/100 "
+               "db=%ld/10deg dbw=%ld/1000\r\n",
+               (long)lroundf(p.kp * 100.0f), (long)lroundf(p.kd * 100.0f),
+               (long)lroundf(p.ki * 100.0f), (long)lroundf(p.slew * 1000.0f),
+               (long)lroundf(p.lpf * 100.0f), (long)lroundf(p.db_deg * 10.0f),
+               (long)lroundf(p.db_omega * 1000.0f));
+    shellPrint(shell,
+               "yaw: status | pid <kp> <kd> [ki] | dyn <slew> <lpf> | db <deg> <omega> | "
+               "hold [deg] [ms] | step <delta_deg> [ms] | stop | reset\r\n");
+}
+
+static int Shell_CmdYaw(int argc, char **argv)
+{
+    Shell *shell = Board_Shell_Get();
+    const char *verb = (argc >= 2) ? argv[1] : "status";
+
+    if ((strcmp(verb, "status") == 0) || (strcmp(verb, "help") == 0))
+    {
+        ShellYaw_Print(shell);
+        ShellControl_Status(shell);
+        return 0;
+    }
+    if (strcmp(verb, "stop") == 0)
+    {
+        Board_Control_Stop();
+        shellPrint(shell, "yaw: STOP sent; motors disabled\r\n");
+        return 0;
+    }
+    if (strcmp(verb, "reset") == 0)
+    {
+        Board_Control_ResetYawPid();
+        ShellYaw_Print(shell);
+        return 0;
+    }
+    if (strcmp(verb, "pid") == 0)
+    {
+        float kp;
+        float kd;
+        float ki = 0.0f;
+
+        if ((argc < 4) || (ShellYaw_ParseFloat(argv[2], &kp) != 0) ||
+            (ShellYaw_ParseFloat(argv[3], &kd) != 0) ||
+            ((argc >= 5) && (ShellYaw_ParseFloat(argv[4], &ki) != 0)))
+        {
+            shellPrint(shell, "usage: yaw pid <kp> <kd> [ki]\r\n");
+            return -1;
+        }
+        if (Board_Control_SetYawPid(kp, kd, ki) != BOARD_CONTROL_OK)
+        {
+            shellPrint(shell, "yaw pid: range kp 0..50, kd 0..20, ki 0..20\r\n");
+            return -1;
+        }
+        ShellYaw_Print(shell);
+        return 0;
+    }
+    if (strcmp(verb, "dyn") == 0)
+    {
+        float slew;
+        float lpf;
+
+        if ((argc < 4) || (ShellYaw_ParseFloat(argv[2], &slew) != 0) ||
+            (ShellYaw_ParseFloat(argv[3], &lpf) != 0))
+        {
+            shellPrint(shell, "usage: yaw dyn <slew_rad_s> <lpf 0..1>\r\n");
+            return -1;
+        }
+        if (Board_Control_SetYawDynamics(slew, lpf) != BOARD_CONTROL_OK)
+        {
+            shellPrint(shell, "yaw dyn: range slew 0.005..2.0, lpf 0.01..1.0\r\n");
+            return -1;
+        }
+        ShellYaw_Print(shell);
+        return 0;
+    }
+    if (strcmp(verb, "db") == 0)
+    {
+        float deg;
+        float omega;
+
+        if ((argc < 4) || (ShellYaw_ParseFloat(argv[2], &deg) != 0) ||
+            (ShellYaw_ParseFloat(argv[3], &omega) != 0))
+        {
+            shellPrint(shell, "usage: yaw db <deg> <omega_rad_s>\r\n");
+            return -1;
+        }
+        if (Board_Control_SetYawDeadband(deg, omega) != BOARD_CONTROL_OK)
+        {
+            shellPrint(shell, "yaw db: range deg 0..5, omega 0..0.5\r\n");
+            return -1;
+        }
+        ShellYaw_Print(shell);
+        return 0;
+    }
+    if (strcmp(verb, "hold") == 0)
+    {
+        Board_Localization_Snapshot_t loc;
+        float target;
+        long timeout = 10000;
+
+        if (Board_Localization_GetSnapshot(&loc) == 0U)
+        {
+            shellPrint(shell, "yaw hold: EKF snapshot unavailable\r\n");
+            return -1;
+        }
+        target = loc.yaw;
+        if ((argc >= 3) && (ShellYaw_ParseFloat(argv[2], &target) != 0))
+        {
+            shellPrint(shell, "usage: yaw hold [target_deg] [timeout_ms]\r\n");
+            return -1;
+        }
+        if ((argc >= 4) && (ShellControl_ParseLong(argv[3], &timeout) != 0))
+        {
+            shellPrint(shell, "yaw hold: bad timeout\r\n");
+            return -1;
+        }
+        if ((timeout < 100) || (timeout > 60000))
+        {
+            shellPrint(shell, "yaw hold: ms 100..60000\r\n");
+            return -1;
+        }
+        if (Board_Control_StartYaw(target * (float)(3.14159265358979323846 / 180.0),
+                                   (uint32_t)timeout) != BOARD_CONTROL_OK)
+        {
+            shellPrint(shell, "yaw hold: start failed (EKF/bus?)\r\n");
+            return -1;
+        }
+        shellPrint(shell, "yaw: HOLD started target=%ld/10deg timeout=%ldms\r\n",
+                   (long)lroundf(target * 10.0f), timeout);
+        return 0;
+    }
+    if (strcmp(verb, "step") == 0)
+    {
+        Board_Localization_Snapshot_t loc;
+        float delta;
+        float target;
+        long timeout = 10000;
+
+        if ((argc < 3) || (ShellYaw_ParseFloat(argv[2], &delta) != 0))
+        {
+            shellPrint(shell, "usage: yaw step <delta_deg> [timeout_ms]\r\n");
+            return -1;
+        }
+        if ((argc >= 4) && (ShellControl_ParseLong(argv[3], &timeout) != 0))
+        {
+            shellPrint(shell, "yaw step: bad timeout\r\n");
+            return -1;
+        }
+        if ((timeout < 100) || (timeout > 60000) || (fabsf(delta) > 180.0f))
+        {
+            shellPrint(shell, "yaw step: |delta|<=180deg, ms 100..60000\r\n");
+            return -1;
+        }
+        if (Board_Localization_GetSnapshot(&loc) == 0U)
+        {
+            shellPrint(shell, "yaw step: EKF snapshot unavailable\r\n");
+            return -1;
+        }
+        target = loc.yaw + delta * (float)(3.14159265358979323846 / 180.0);
+        if (Board_Control_StartYaw(target, (uint32_t)timeout) != BOARD_CONTROL_OK)
+        {
+            shellPrint(shell, "yaw step: start failed (EKF/bus?)\r\n");
+            return -1;
+        }
+        shellPrint(shell, "yaw: STEP started delta=%ld/10deg target=%ld/10deg timeout=%ldms\r\n",
+                   (long)lroundf(delta * 10.0f),
+                   (long)lroundf(target * (float)(1800.0 / 3.14159265358979323846)),
+                   timeout);
+        return 0;
+    }
+
+    ShellYaw_Print(shell);
+    return -1;
+}
+
+SHELL_EXPORT_CMD(
+    SHELL_CMD_PERMISSION(0) | SHELL_CMD_TYPE(SHELL_TYPE_CMD_MAIN) | SHELL_CMD_DISABLE_RETURN,
+    yaw, Shell_CmdYaw, yaw loop: status/pid/dyn/db/hold/step/stop/reset);

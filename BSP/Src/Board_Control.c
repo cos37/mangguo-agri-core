@@ -126,6 +126,15 @@ static float s_lat_i;         // 横向位置积分（m*s）
 static float s_last_omega_cmd;
 static float s_last_vx_cmd;
 static float s_last_vy_cmd;
+// yaw 环运行期参数（shell `yaw` 命令可调）；默认值来自上面的宏。
+static float s_yaw_kp = BOARD_CONTROL_PD_KP_YAW;
+static float s_yaw_kd = BOARD_CONTROL_PD_KD_YAW;
+static float s_yaw_ki = 0.0f;
+static float s_yaw_slew = BOARD_CONTROL_PD_OMEGA_SLEW;
+static float s_yaw_lpf = BOARD_CONTROL_PD_OMEGA_LPF;
+static float s_yaw_db_deg = BOARD_CONTROL_PD_DEADBAND_DEG;
+static float s_yaw_db_omega = BOARD_CONTROL_PD_DEADBAND_OMEGA;
+static float s_yaw_i;  // yaw 积分贡献（rad/s），默认 ki=0 时不累积
 static uint32_t s_loop_last_tick;
 static uint32_t s_sync_acc_ms;
 static uint16_t s_loop_ms;
@@ -253,6 +262,7 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     s_last_omega_cmd = 0.0f;
     s_last_vx_cmd = 0.0f;
     s_last_vy_cmd = 0.0f;
+    s_yaw_i = 0.0f;
     s_lat_i = 0.0f;
 }
 
@@ -336,6 +346,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     s_last_omega_cmd = 0.0f;
     s_last_vx_cmd = 0.0f;
     s_last_vy_cmd = 0.0f;
+    s_yaw_i = 0.0f;
     s_lat_i = 0.0f;
     s_loop_last_tick = 0U;
     s_sync_acc_ms = 0U;
@@ -460,6 +471,88 @@ int Board_Control_Hold(uint32_t timeout_ms)
                                loc.yaw, 0.0f, 0.0f, timeout_ms, 0U);
 }
 
+int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms)
+{
+    Board_Localization_Snapshot_t loc;
+
+    if (!isfinite(yaw_ref) || (timeout_ms < 100U))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
+    {
+        return BOARD_CONTROL_ERR_EKF;
+    }
+    return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, loc.x, loc.y,
+                               Board_Control_Wrap(yaw_ref), 0.0f, 0.0f,
+                               timeout_ms, 1U);
+}
+
+int Board_Control_SetYawPid(float kp, float kd, float ki)
+{
+    if (!isfinite(kp) || !isfinite(kd) || !isfinite(ki) ||
+        (kp < 0.0f) || (kp > 50.0f) || (kd < 0.0f) || (kd > 20.0f) ||
+        (ki < 0.0f) || (ki > 20.0f))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    s_yaw_kp = kp;
+    s_yaw_kd = kd;
+    s_yaw_ki = ki;
+    return BOARD_CONTROL_OK;
+}
+
+int Board_Control_SetYawDynamics(float slew, float lpf)
+{
+    if (!isfinite(slew) || !isfinite(lpf) ||
+        (slew < 0.005f) || (slew > 2.0f) || (lpf < 0.01f) || (lpf > 1.0f))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    s_yaw_slew = slew;
+    s_yaw_lpf = lpf;
+    return BOARD_CONTROL_OK;
+}
+
+int Board_Control_SetYawDeadband(float deg, float omega)
+{
+    if (!isfinite(deg) || !isfinite(omega) ||
+        (deg < 0.0f) || (deg > 5.0f) || (omega < 0.0f) || (omega > 0.5f))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    s_yaw_db_deg = deg;
+    s_yaw_db_omega = omega;
+    return BOARD_CONTROL_OK;
+}
+
+void Board_Control_GetYawPid(Board_Control_YawPid_t *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    out->kp = s_yaw_kp;
+    out->kd = s_yaw_kd;
+    out->ki = s_yaw_ki;
+    out->slew = s_yaw_slew;
+    out->lpf = s_yaw_lpf;
+    out->db_deg = s_yaw_db_deg;
+    out->db_omega = s_yaw_db_omega;
+}
+
+void Board_Control_ResetYawPid(void)
+{
+    s_yaw_kp = BOARD_CONTROL_PD_KP_YAW;
+    s_yaw_kd = BOARD_CONTROL_PD_KD_YAW;
+    s_yaw_ki = 0.0f;
+    s_yaw_slew = BOARD_CONTROL_PD_OMEGA_SLEW;
+    s_yaw_lpf = BOARD_CONTROL_PD_OMEGA_LPF;
+    s_yaw_db_deg = BOARD_CONTROL_PD_DEADBAND_DEG;
+    s_yaw_db_omega = BOARD_CONTROL_PD_DEADBAND_OMEGA;
+    s_yaw_i = 0.0f;
+}
+
 void Board_Control_Stop(void)
 {
     Board_Control_StopWithReason(BOARD_CONTROL_REASON_USER);
@@ -485,6 +578,7 @@ void Board_Control_StopWithReason(Board_Control_Reason_t reason)
     s_last_omega_cmd = 0.0f;
     s_last_vx_cmd = 0.0f;
     s_last_vy_cmd = 0.0f;
+    s_yaw_i = 0.0f;
     s_lat_i = 0.0f;
 
     (void)Board_Motor_StopAll();
@@ -615,8 +709,7 @@ static void Board_Control_Task(void *arg)
         {
             // 简单 PD + 前馈（先验证 EKF）：不依赖 LQR 模型/增益。
             const float yaw_err = Board_Control_Wrap(cmd.yaw_ref - loc.yaw);
-            s_omega_filt += BOARD_CONTROL_PD_OMEGA_LPF *
-                            (loc.omega - s_omega_filt);
+            s_omega_filt += s_yaw_lpf * (loc.omega - s_omega_filt);
             if (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
             {
                 // 速度前馈 + 速度 P；yaw 用 PD 保持当前航向。
@@ -688,15 +781,31 @@ static void Board_Control_Task(void *arg)
                 vy_cmd = vy_ref - BOARD_CONTROL_PD_KD_VEL_LAT * loc.vy;
             }
             if ((fabsf(yaw_err) <
-                 (BOARD_CONTROL_PD_DEADBAND_DEG * BOARD_CONTROL_PI / 180.0f)) &&
-                (fabsf(s_omega_filt) < BOARD_CONTROL_PD_DEADBAND_OMEGA))
+                 (s_yaw_db_deg * BOARD_CONTROL_PI / 180.0f)) &&
+                (fabsf(s_omega_filt) < s_yaw_db_omega))
             {
                 omega_cmd = 0.0f;
+                s_yaw_i *= 0.90f;
+                if (fabsf(s_yaw_i) < 1e-4f)
+                {
+                    s_yaw_i = 0.0f;
+                }
             }
             else
             {
-                omega_cmd = BOARD_CONTROL_PD_KP_YAW * yaw_err -
-                            BOARD_CONTROL_PD_KD_YAW * s_omega_filt;
+                const float yaw_dt = (s_loop_ms > 0U)
+                                         ? ((float)s_loop_ms * 0.001f)
+                                         : ((float)BOARD_CONTROL_PERIOD_MS * 0.001f);
+                s_yaw_i += s_yaw_ki * yaw_err * yaw_dt;
+                if (s_yaw_i > 0.20f)
+                {
+                    s_yaw_i = 0.20f;
+                }
+                else if (s_yaw_i < -0.20f)
+                {
+                    s_yaw_i = -0.20f;
+                }
+                omega_cmd = s_yaw_kp * yaw_err - s_yaw_kd * s_omega_filt + s_yaw_i;
             }
             if (vx_cmd > s_lqr.max_vx) { vx_cmd = s_lqr.max_vx; }
             if (vx_cmd < -s_lqr.max_vx) { vx_cmd = -s_lqr.max_vx; }
@@ -712,13 +821,13 @@ static void Board_Control_Task(void *arg)
             }
             {
                 float delta = omega_cmd - s_last_omega_cmd;
-                if (delta > BOARD_CONTROL_PD_OMEGA_SLEW)
+                if (delta > s_yaw_slew)
                 {
-                    omega_cmd = s_last_omega_cmd + BOARD_CONTROL_PD_OMEGA_SLEW;
+                    omega_cmd = s_last_omega_cmd + s_yaw_slew;
                 }
-                else if (delta < -BOARD_CONTROL_PD_OMEGA_SLEW)
+                else if (delta < -s_yaw_slew)
                 {
-                    omega_cmd = s_last_omega_cmd - BOARD_CONTROL_PD_OMEGA_SLEW;
+                    omega_cmd = s_last_omega_cmd - s_yaw_slew;
                 }
                 s_last_omega_cmd = omega_cmd;
             }

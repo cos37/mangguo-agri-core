@@ -125,4 +125,24 @@ uint8_t Board_Control_GetStatus(Board_Control_Status_t *out);
 void Board_Control_SetController(uint8_t use_pd);
 uint8_t Board_Control_GetController(void);
 
+// 2027-01-01：yaw 环独立调参。PD+FF 下 yaw 用 PD(+可选 I)，其余位置/速度环不变。
+typedef struct
+{
+    float kp;        // yaw 误差 -> omega (rad/s per rad)
+    float kd;        // omega 阻尼
+    float ki;        // yaw 积分（默认 0）
+    float slew;      // omega_cmd 每拍最大变化 (rad/s per 10ms 以上一拍，按实际周期折算见实现)
+    float lpf;       // HWT101 omega 一阶 LPF 系数
+    float db_deg;    // yaw 死区（度）
+    float db_omega;  // omega 死区（rad/s）
+} Board_Control_YawPid_t;
+
+// 只做原地 yaw：位置参考锁定当前值，yaw_ref 为绝对目标（rad）；到达/超时自动停。
+int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms);
+int Board_Control_SetYawPid(float kp, float kd, float ki);
+int Board_Control_SetYawDynamics(float slew, float lpf);
+int Board_Control_SetYawDeadband(float deg, float omega);
+void Board_Control_GetYawPid(Board_Control_YawPid_t *out);
+void Board_Control_ResetYawPid(void);
+
 #endif /* BOARD_CONTROL_H */
