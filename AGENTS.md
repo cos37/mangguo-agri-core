@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **70Hz 级首测（2027-01-01 21:3x）**：**失败/无收益**。loop=14ms；fresh 采样 0F 6 次 / 0B 10 次；
+>   missed=1212；位置约 2.6s 到点（final 2/3mm、eyaw0），但 omega 持续 ~1206、yaw 111~116°，
+>   到 24.8s 仍未进 TARGET，手动 stop（reason=USER）；TEC0。**70Hz 比 80Hz 差**，已回退 80Hz
+>   （12ms≈83Hz）并烧录。结论：继续降低控制频率不能解决 RL 0x36 延迟；下一步做位置查询
+>   50Hz/错拍，而不是降到 70Hz。
+>
 > - **70Hz 级试验（2027-01-01 21:2x）**：control/EKF 改 14ms（≈71.4Hz；1ms tick 下最接近 70Hz），
 >   sync 仍 50Hz 时间累计；缓启动 1.5m/s²、scale0.91、yaw slew0.20 不变。目标：0x36 回报窗口
 >   12→14ms，看 RL fresh/位置冻结是否改善。已编译烧录，待清场测试。
