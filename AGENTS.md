@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD 连测 3 次（2027-01-01 18:6x）**：`F1→B1→F2→B2→F3`（B 用于回起点，不重置 EKF）
+>   F1 `TARGET` 5.218s、lat88、eyaw5、omega1209、TEC27；F2 2.586s、lat95、eyaw7、omega1078、TEC39；
+>   F3 2.049s、lat45、eyaw7、omega1459、TEC111；B1 3.167s/lat56、B2 3.494s/lat58；final 都到点。
+>   F3 后 TEC111 自动停止后续，reset 后 TEC0；missed 231→441 累积。**同 PD 前进 lat 45~95mm，
+>   run-to-run 摆动差异大；TEC 连跑累积**；PD 38mm 不能当作稳定值。当前默认 PD，安全。
+>
 > - **PD 复测 1m（2027-01-01 18:5x）**：`TARGET` 2.373s、final 2/2、eyaw -1°；
 >   sway `max|lat|=56mm, max|eyaw|=5°, max|omega|=1163`；max curr=780/680/741/760mA；
 >   CAN1 TEC=61、missed=106；第一次 PD 为 38mm、本次 56mm，**同 PD 存在 run-to-run 摆动差异**；
