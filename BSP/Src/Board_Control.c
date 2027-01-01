@@ -65,7 +65,7 @@
 // 2027-01-01 缓启动：对最终 vx/vy 指令做加速度限幅，起步不再从 0 阶跃到 1m/s。
 // 1.5m/s² 约 0.67s 到 1m/s；减速限 4.0m/s² 保证收尾能刹住，避免冲过目标。
 // 2027-01-01：5×1 往返实际终点 +20cm，用户判断起步仍冲；加速 1.5→1.0m/s²（约 1s 到 1m/s）。
-#define BOARD_CONTROL_CMD_ACCEL_MPS2 1.00f
+#define BOARD_CONTROL_CMD_ACCEL_MPS2 0.50f
 #define BOARD_CONTROL_CMD_DECEL_MPS2 4.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。

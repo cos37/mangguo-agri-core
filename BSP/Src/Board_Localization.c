@@ -316,22 +316,9 @@ static void Loc_Task(void *arg)
                                      s_wheel_sign[i] * BOARD_ODOM_SCALE;
                     wheel_mps[i] = wheel_delta[i] / wheel_dt;
                 }
-                mecanum_forward(&s_params, wheel_mps, &body_vx, &body_vy, &body_w);
-                // 2027-01-02: 反向单测 1m 实际 95cm，倒车 odom 多计约 5%；仅倒车增量乘
-                // BOARD_ODOM_SCALE_REV/BOARD_ODOM_SCALE（前进仍 1.04）。
-                if (body_vx < -0.02f)
-                {
-                    const float rev_k = BOARD_ODOM_SCALE_REV / BOARD_ODOM_SCALE;
-                    for (i = 0U; i < 4U; i++)
-                    {
-                        wheel_delta[i] *= rev_k;
-                        wheel_mps[i] *= rev_k;
-                    }
-                    body_vx *= rev_k;
-                    body_vy *= rev_k;
-                }
                 mecanum_odom_step(&s_params, &odom, wheel_delta);
                 mecanum_delta_to_body(&s_params, wheel_delta, &dx_body, &dy_body, &body_w);
+                mecanum_forward(&s_params, wheel_mps, &body_vx, &body_vy, &body_w);
                 odom_step = 1U;
                 // 缺轮期间已经用上一拍速度外推了部分位移；恢复正常后把这部分从整段
                 // 实际增量里扣掉，避免同一段位移被“外推 + 真实”重复计入。

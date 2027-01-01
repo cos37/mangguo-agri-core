@@ -84,9 +84,6 @@
 // 2027-01-01：0.91 来自快加速轮滑时的 0.94/0.96m 反算；缓启动后打滑减少，0.91 会继续让车多走
 // （1.18m 那次）。先恢复 1.0 用 extrap 版实测实际 1.04m（EKF 0.998m），按 actual/EKF 重标为 1.04。
 #define BOARD_ODOM_SCALE        1.04f
-// 2027-01-02: 反向单测 1m 实际 95cm，EKF/odom 认为 1.00m -> 倒车 odom 多计约 5%。
-// 仅倒车（body_vx < -0.02m/s）时把 odom 增量再乘 0.99/1.04，前进仍用 1.04。
-#define BOARD_ODOM_SCALE_REV    0.99f
 #define BOARD_ENCODER_COUNTS_PER_REV 65536.0f // Emm42 实时位置：65536/电机圈
 // 方向标定：若单轮正转方向相反，把对应 sign 改 -1；HWT101 装反同理。
 // 2026-12-27 实车测试：右侧两轮（FR=ID2、RR=ID3）电机正转方向与左侧相反，
