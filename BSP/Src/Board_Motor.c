@@ -417,16 +417,18 @@ int Board_Motor_SetWheelRpmSync(const float wheel_rpm[4], uint8_t acc,
     // 双 CAN：每条总线各广播一次 FF 66（CAN1：ID1/ID3；CAN2：ID2/ID4）。
     // 另保留单独 addressed ID1：之前单 CAN 时广播曾漏 ID1，多一帧换取可靠起转；
     // 若后续确认广播稳定，可去掉这帧以严格按手册只发广播。
-    if (Board_Motor_BroadcastSyncTrigger() != 0)
+    // 2027-01-01: 实测只发广播时 ID1/FL 会漏触发（首段 1m 直接 YAW，yaw 偏 45°）；
+    // 而“广播 + 单独 addressed ID1”又会让 FL 每拍被触发两次、其余轮一次，可能造成
+    // 左右轮不同步/回程横向累积。改为四轮各发一次 addressed FF66（不用广播），
+    // 每轮恰好触发一次；代价是四帧顺序发送（约 0.5ms 级 skew，但无漏触发/双触发）。
+    for (i = 0U; i < BOARD_MOTOR_COUNT; i++)
     {
-        (void)Board_Motor_StopAll();
-        return -1;
-    }
-    if (emm42_motor_send_raw(motors[0], motors[0]->id, s_sync_trigger_cmd,
-                              (uint8_t)sizeof(s_sync_trigger_cmd)) != 0)
-    {
-        (void)Board_Motor_StopAll();
-        return -1;
+        if (emm42_motor_send_raw(motors[i], motors[i]->id, s_sync_trigger_cmd,
+                                  (uint8_t)sizeof(s_sync_trigger_cmd)) != 0)
+        {
+            (void)Board_Motor_StopAll();
+            return -1;
+        }
     }
     return 0;
 }
