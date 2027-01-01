@@ -66,7 +66,7 @@
 // 1.5m/s² 约 0.67s 到 1m/s；减速限 4.0m/s² 保证收尾能刹住，避免冲过目标。
 // 2027-01-01：5×1 往返实际终点 +20cm，用户判断起步仍冲；加速 1.5→1.0m/s²（约 1s 到 1m/s）。
 #define BOARD_CONTROL_CMD_ACCEL_MPS2 0.50f
-#define BOARD_CONTROL_CMD_DECEL_MPS2 2.00f
+#define BOARD_CONTROL_CMD_DECEL_MPS2 3.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
 // 2027-01-01 yaw 阶跃调参最终值（30° step）：kp5/kd3.0/slew0.08/lpf0.20/db1.5°+0.10；
