@@ -21,6 +21,9 @@ static float target_x[BOARD_SHAPE_MAX_POINTS];
 static float target_y[BOARD_SHAPE_MAX_POINTS];
 static uint32_t target_count;
 static uint8_t control_active;
+static uint8_t control_mode;   // 0=idle, 1=position, 2=velocity
+static float vel_x;
+static float vel_y;
 static uint32_t target_ms;
 
 uint32_t HAL_GetTick(void) { return now; }
@@ -35,9 +38,20 @@ BaseType_t host_create(HostTask fn, const char *name, TaskHandle_t *handle)
 
 void vTaskDelay(uint32_t ms)
 {
+    // 速度模式：完美执行速度指令；位置模式：由 StartMove/UpdateTarget 直接到点。
+    if ((control_active != 0U) && (control_mode == 2U))
+    {
+        float dt = (float)ms / 1000.0f;
+        float c = cosf(loc_yaw);
+        float s = sinf(loc_yaw);
+
+        loc_x += (c * vel_x - s * vel_y) * dt;
+        loc_y += (s * vel_x + c * vel_y) * dt;
+    }
     now += ms;
-    // 完美控制器：到达目标 300ms 后自动 TARGET 停止；连续段在到点前被 UpdateTarget 重设。
-    if ((control_active != 0U) && ((now - target_ms) >= 300U))
+    // 完美位置控制器：到达目标 300ms 后自动 TARGET 停止；速度模式不自动停。
+    if ((control_active != 0U) && (control_mode == 1U) &&
+        ((now - target_ms) >= 300U))
     {
         control_active = 0U;
     }
@@ -78,7 +92,30 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     target_y[target_count] = loc_y;
     target_count++;
     control_active = 1U;
+    control_mode = 1U;
     target_ms = now;
+    return BOARD_CONTROL_OK;
+}
+
+int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    vel_x = vx_mps;
+    vel_y = vy_mps;
+    control_active = 1U;
+    control_mode = 2U;
+    target_ms = now;
+    return BOARD_CONTROL_OK;
+}
+
+int Board_Control_UpdateVelocity(float vx_mps, float vy_mps)
+{
+    if ((control_active == 0U) || (control_mode != 2U))
+    {
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+    vel_x = vx_mps;
+    vel_y = vy_mps;
     return BOARD_CONTROL_OK;
 }
 
@@ -99,11 +136,16 @@ int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms)
     return BOARD_CONTROL_OK;
 }
 
-void Board_Control_Stop(void) { control_active = 0U; }
+void Board_Control_Stop(void)
+{
+    control_active = 0U;
+    control_mode = 0U;
+}
 void Board_Control_StopWithReason(Board_Control_Reason_t reason)
 {
     (void)reason;
     control_active = 0U;
+    control_mode = 0U;
 }
 uint8_t Board_Control_IsActive(void) { return control_active; }
 uint8_t Board_Control_GetStatus(Board_Control_Status_t *out)
@@ -139,6 +181,10 @@ static void run_shape(Board_Shape_t shape, float size_a, float size_b)
     uint8_t i;
 
     target_count = 0U;
+    control_active = 0U;
+    control_mode = 0U;
+    vel_x = 0.0f;
+    vel_y = 0.0f;
     loc_x = 0.0f;
     loc_y = 0.0f;
     loc_yaw = 0.3f;
@@ -177,11 +223,44 @@ static void run_shape(Board_Shape_t shape, float size_a, float size_b)
            (unsigned)result.legs_total);
 }
 
+static void run_heart_velocity(void)
+{
+    Board_ControlTest_Result_t result;
+
+    target_count = 0U;
+    control_active = 0U;
+    control_mode = 0U;
+    vel_x = 0.0f;
+    vel_y = 0.0f;
+    loc_x = 0.0f;
+    loc_y = 0.0f;
+    loc_yaw = 0.3f;
+    now = 1000U;
+
+    assert(Board_ControlTest_StartHeartVelocity(0.8f, 0.4f) == 0);
+    assert(Board_ControlTest_IsActive() == 1U);
+    task_fn(NULL);
+
+    assert(Board_ControlTest_IsActive() == 0U);
+    assert(Board_ControlTest_GetResult(&result) == 1U);
+    assert(result.done && !result.failed);
+    assert(result.shape == (uint8_t)BOARD_SHAPE_HEART_VEL);
+    assert(result.legs_total == 1U && result.legs_done == 1U);
+    assert(result.speed_mm_s == 400U);
+    assert(result.closure_m < 0.05f);
+    assert(result.max_leg_err_m < 0.05f);
+    assert(fabsf(loc_x) < 0.05f && fabsf(loc_y) < 0.05f);
+    printf("heart_vel: PASS closure=%.1fmm maxerr=%.1fmm\n",
+           (double)(result.closure_m * 1000.0f),
+           (double)(result.max_leg_err_m * 1000.0f));
+}
+
 int main(void)
 {
     run_shape(BOARD_SHAPE_RECT, 1.0f, 0.6f);
     run_shape(BOARD_SHAPE_STAR, 0.8f, 0.0f);
     run_shape(BOARD_SHAPE_HEART, 0.8f, 0.0f);
+    run_heart_velocity();
     printf("shape run: PASS\n");
     return 0;
 }

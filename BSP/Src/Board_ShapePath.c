@@ -47,28 +47,62 @@ static uint8_t Shape_Star(float diameter_m, float *x, float *y)
 
 // 心形经典参数曲线：横轴映射到车体左右（left），纵轴映射到车体前方（forward）。
 // 从下尖 (t=pi) 开始绕一圈；width_m 是左右总宽（标准曲线水平跨度 32）。
-static uint8_t Shape_Heart(float width_m, float *x, float *y)
+static void Shape_HeartEval(float width_m, float t, float *x, float *y,
+                            float *dx_dt, float *dy_dt)
 {
     const float scale = width_m / 32.0f;
+    const float st = sinf(t);
+    const float ct = cosf(t);
+    const float x_std = 16.0f * st * st * st;
+    const float y_std = 13.0f * ct - 5.0f * cosf(2.0f * t) -
+                        2.0f * cosf(3.0f * t) - cosf(4.0f * t);
+
+    if (x != NULL)
+    {
+        *x = (y_std + 17.0f) * scale;
+    }
+    if (y != NULL)
+    {
+        *y = x_std * scale;
+    }
+    if (dx_dt != NULL)
+    {
+        *dx_dt = (-13.0f * st + 10.0f * sinf(2.0f * t) +
+                  6.0f * sinf(3.0f * t) + 4.0f * sinf(4.0f * t)) * scale;
+    }
+    if (dy_dt != NULL)
+    {
+        *dy_dt = (48.0f * st * st * ct) * scale;
+    }
+}
+
+static uint8_t Shape_Heart(float width_m, float *x, float *y)
+{
     uint8_t i;
 
     for (i = 0U; i <= SHAPE_HEART_SEGMENTS; i++)
     {
         float t = SHAPE_PI + (2.0f * SHAPE_PI) * (float)i /
                                 (float)SHAPE_HEART_SEGMENTS;
-        float st = sinf(t);
-        float x_std = 16.0f * st * st * st;
-        float y_std = 13.0f * cosf(t) - 5.0f * cosf(2.0f * t) -
-                      2.0f * cosf(3.0f * t) - cosf(4.0f * t);
 
-        x[i] = (y_std + 17.0f) * scale;
-        y[i] = x_std * scale;
+        Shape_HeartEval(width_m, t, &x[i], &y[i], NULL, NULL);
     }
     x[0] = 0.0f;
     y[0] = 0.0f;
     x[SHAPE_HEART_SEGMENTS] = 0.0f;
     y[SHAPE_HEART_SEGMENTS] = 0.0f;
     return (uint8_t)(SHAPE_HEART_SEGMENTS + 1U);
+}
+
+uint8_t Board_Shape_HeartAt(float width_m, float t, float *x_m, float *y_m,
+                            float *dx_dt_m, float *dy_dt_m)
+{
+    if (!isfinite(width_m) || (width_m <= 0.0f) || !isfinite(t))
+    {
+        return 0U;
+    }
+    Shape_HeartEval(width_m, t, x_m, y_m, dx_dt_m, dy_dt_m);
+    return 1U;
 }
 
 uint8_t Board_Shape_Build(Board_Shape_t shape, float size_a_m, float size_b_m,

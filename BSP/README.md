@@ -256,6 +256,11 @@ edit> quit
 只有最后一段正常 TARGET 停车；因此 `max_leg_err` 含 20mm 通过半径，不是 8mm 到位误差。
 `control shape status` 查看，`control shape stop` 或 `control stop` 中止（多段测试不会在下一段自动重启）。
 
+心形速度曲线：`control shape heart_vel [width_mm] [speed_mm_s]`（默认 800/300）。用
+`x_std=16 sin^3 t`、`y_std=13cos t-5cos2t-2cos3t-cos4t` 方程、按 128 点弧长表以设定速度推进参考点；
+方程切线给方向，当前实际位置误差只修正方向，速度幅值固定为设定值；曲线走完后 500ms 回心尖并停车。
+控制层用 `Board_Control_UpdateVelocity()` 连续更新，不逐段 Stop/预检；总超时 120s。
+
 示例：
 
 ```text

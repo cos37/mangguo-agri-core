@@ -80,6 +80,26 @@ int main(void)
     assert(fabsf((max_y - min_y) - 0.8f) < 5e-3f);
     assert(fabsf(max_y + min_y) < 5e-3f);
 
+    // 心形参数方程：下尖/顶部尖点导数为 0，t=pi/2 处的切线/位置与公式一致。
+    {
+        float px;
+        float py;
+        float dx;
+        float dy;
+
+        assert(Board_Shape_HeartAt(0.8f, 3.14159265f, &px, &py, &dx, &dy) == 1U);
+        assert(fabsf(px) < 1e-5f && fabsf(py) < 1e-5f);
+        assert(fabsf(dx) < 1e-5f && fabsf(dy) < 1e-5f);
+        assert(Board_Shape_HeartAt(0.8f, 1.57079633f, &px, &py, &dx, &dy) == 1U);
+        assert(fabsf(px - 0.525f) < 1e-4f);
+        assert(fabsf(py - 0.4f) < 1e-4f);
+        assert(fabsf(dx + 0.475f) < 1e-4f);
+        assert(fabsf(dy) < 1e-5f);
+        assert(Board_Shape_HeartAt(0.8f, 9.42477796f, &px, &py, &dx, &dy) == 1U);
+        assert(fabsf(px) < 1e-4f && fabsf(py) < 1e-4f);
+        assert(Board_Shape_HeartAt(0.0f, 3.14159265f, &px, &py, &dx, &dy) == 0U);
+    }
+
     // 容量/参数检查。
     assert(Board_Shape_Build(BOARD_SHAPE_HEART, 0.8f, 0.0f, x, y, 24U) == 0U);
     assert(Board_Shape_Build(BOARD_SHAPE_STAR, 0.8f, 0.0f, x, y, 5U) == 0U);

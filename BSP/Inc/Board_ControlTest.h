@@ -40,6 +40,7 @@ typedef struct
 
     uint32_t elapsed_ms;
     uint32_t leg_timeout_ms;
+    uint16_t speed_mm_s;      // heart_vel 的设定速度；其他形状为 0
     float distance_m;         // 方波边长（兼容旧字段/测试）
     float size_a_m;           // 方波/矩形宽、星形直径、心形宽
     float size_b_m;           // 矩形高；其他形状为 0
@@ -70,6 +71,9 @@ int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeo
 // 心形 size_a=宽（size_b 忽略）。起点/方向为当前位姿与当前 yaw。
 int Board_ControlTest_StartShape(Board_Shape_t shape, float size_a_m, float size_b_m,
                                  uint32_t leg_timeout_ms);
+// 心形速度曲线：用心形方程取当前时刻参考点，按方程斜率给方向、速度幅值固定为 speed_mps，
+// 当前实际位置参与误差修正；width_m 是左右总宽。走完曲线后回到心尖保持 500ms。
+int Board_ControlTest_StartHeartVelocity(float width_m, float speed_mps);
 void Board_ControlTest_Stop(void);
 uint8_t Board_ControlTest_IsActive(void);
 uint8_t Board_ControlTest_GetResult(Board_ControlTest_Result_t *out);

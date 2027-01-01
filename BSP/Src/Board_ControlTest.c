@@ -15,6 +15,12 @@
 // 心形最短段约 27mm（默认 800mm 宽），20mm 可保留这些短段不跳过。
 #define TEST_SHAPE_SWITCH_M   0.02f
 #define TEST_SHAPE_POLL_MS    10U
+// 心形速度曲线：用心形方程取参考点和斜率，速度幅值固定为设定值，位置误差只修正方向。
+#define HEART_VEL_MAX_MPS     0.90f
+#define HEART_VEL_KP          2.0f   // 1/s，位置误差 -> 方向修正
+#define HEART_VEL_SETTLE_MS   500U   // 曲线走完后回到心尖的保持时间
+#define HEART_VEL_POLL_MS     10U
+#define HEART_VEL_ARC_SAMPLES 128U   // 心形弧长表（速度固定，按弧长推进参考点）
 
 static Board_ControlTest_Result_t s_result;
 static TaskHandle_t s_task;
@@ -23,9 +29,11 @@ static volatile uint8_t s_stop_request;
 static uint16_t s_loops;
 static float s_distance_m;
 static uint32_t s_leg_timeout_ms;
+static uint16_t s_speed_mm_s;
 static uint8_t s_legs_total = 4U;
 static float s_point_x[BOARD_SHAPE_MAX_POINTS];
 static float s_point_y[BOARD_SHAPE_MAX_POINTS];
+static float s_heart_arc[HEART_VEL_ARC_SAMPLES + 1U];
 
 static float Test_Wrap(float angle)
 {
@@ -331,6 +339,270 @@ static void Test_RunShapeContinuous(uint32_t start_ms, float origin_x,
     }
 }
 
+// 心形速度曲线：按弧长表以设定速度推进参考点，心形方程给出斜率/切线方向，
+// 当前实际位置误差只修正方向（速度幅值固定）；速度模式连续运行，最后 500ms 回心尖保持。
+static float Test_HeartTAtArc(float distance_m)
+{
+    uint8_t i;
+
+    if (distance_m <= 0.0f)
+    {
+        return 3.14159265f;
+    }
+    if (distance_m >= s_heart_arc[HEART_VEL_ARC_SAMPLES])
+    {
+        return 9.42477796f;
+    }
+    for (i = 1U; i <= HEART_VEL_ARC_SAMPLES; i++)
+    {
+        if (distance_m <= s_heart_arc[i])
+        {
+            float seg = s_heart_arc[i] - s_heart_arc[i - 1U];
+            float frac = (seg > 1e-9f)
+                             ? ((distance_m - s_heart_arc[i - 1U]) / seg)
+                             : 0.0f;
+
+            return 3.14159265f +
+                   (6.28318531f * ((float)(i - 1U) + frac)) /
+                       (float)HEART_VEL_ARC_SAMPLES;
+        }
+    }
+    return 9.42477796f;
+}
+
+static float Test_BuildHeartArc(float width_m)
+{
+    float prev_x = 0.0f;
+    float prev_y = 0.0f;
+    uint8_t i;
+
+    s_heart_arc[0] = 0.0f;
+    (void)Board_Shape_HeartAt(width_m, 3.14159265f, &prev_x, &prev_y, NULL, NULL);
+    for (i = 1U; i <= HEART_VEL_ARC_SAMPLES; i++)
+    {
+        float t = 3.14159265f + (6.28318531f * (float)i) /
+                                     (float)HEART_VEL_ARC_SAMPLES;
+        float x;
+        float y;
+
+        (void)Board_Shape_HeartAt(width_m, t, &x, &y, NULL, NULL);
+        s_heart_arc[i] = s_heart_arc[i - 1U] + hypotf(x - prev_x, y - prev_y);
+        prev_x = x;
+        prev_y = y;
+    }
+    return s_heart_arc[HEART_VEL_ARC_SAMPLES];
+}
+
+// 心形速度曲线：心形方程给出参考点与切线斜率；速度幅值固定为设定值，当前实际位置
+// 的误差只用来修正方向（dir = tangent + Kp*error，归一化后再乘设定速度）。
+static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
+                                  float origin_y, float origin_yaw)
+{
+    uint32_t run_start;
+    uint32_t nominal_ms;
+    uint32_t total_ms;
+    float speed = (float)s_result.speed_mm_s / 1000.0f;
+    float total_len;
+    float max_err = 0.0f;
+    float cur_x;
+    float cur_y;
+    float cur_yaw;
+    Board_Control_Status_t st;
+
+    s_result.phase = BOARD_TEST_START;
+    s_result.leg = 0U;
+    s_result.start_rc = 0;
+    s_result.elapsed_ms = HAL_GetTick() - start_ms;
+    if (Test_GetPose(&cur_x, &cur_y, &cur_yaw) == 0U)
+    {
+        Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+        return;
+    }
+    {
+        int rc = Board_Control_StartVelocity(0.0f, 0.0f, s_leg_timeout_ms);
+
+        s_result.start_rc = (int8_t)rc;
+        if (rc != BOARD_CONTROL_OK)
+        {
+            Test_Fail(0U, 0U, Test_MapMoveError(rc));
+            return;
+        }
+    }
+    total_len = Test_BuildHeartArc(s_result.size_a_m);
+    if (total_len <= 0.001f)
+    {
+        Board_Control_Stop();
+        Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_USER);
+        return;
+    }
+    nominal_ms = (uint32_t)((total_len / speed) * 1000.0f);
+    total_ms = nominal_ms + HEART_VEL_SETTLE_MS;
+    run_start = HAL_GetTick();
+    s_result.phase = BOARD_TEST_RUN;
+
+    for (;;)
+    {
+        uint32_t now = HAL_GetTick();
+        uint32_t elapsed_ms = now - run_start;
+        float elapsed_s = (float)elapsed_ms / 1000.0f;
+        float s_ref = speed * elapsed_s;
+        float t;
+        float local_x;
+        float local_y;
+        float dlocal_x;
+        float dlocal_y;
+        float ref_x;
+        float ref_y;
+        float c0;
+        float s0;
+        float c;
+        float s;
+        float dir_x;
+        float dir_y;
+        float dir_norm;
+        float ex;
+        float ey;
+        float vx_body;
+        float vy_body;
+
+        if ((s_stop_request != 0U) || (Board_Localization_IsEnabled() == 0U))
+        {
+            Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_USER);
+            return;
+        }
+        if (elapsed_ms > (total_ms + 1000U))
+        {
+            Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_TIMEOUT);
+            return;
+        }
+        Test_SamplePower(now, 0U);
+        s_result.elapsed_ms = now - start_ms;
+        if (Test_GetPose(&cur_x, &cur_y, &cur_yaw) == 0U)
+        {
+            Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+            return;
+        }
+        if (Board_Control_IsActive() == 0U)
+        {
+            if (Board_Control_GetStatus(&st) == 0U)
+            {
+                Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+            }
+            else
+            {
+                Test_Fail(0U, 0U, (int8_t)st.reason);
+            }
+            return;
+        }
+
+        c0 = cosf(origin_yaw);
+        s0 = sinf(origin_yaw);
+        ex = 0.0f;
+        ey = 0.0f;
+        dir_x = 0.0f;
+        dir_y = 0.0f;
+        if (s_ref < total_len)
+        {
+            t = Test_HeartTAtArc(s_ref);
+            (void)Board_Shape_HeartAt(s_result.size_a_m, t, &local_x, &local_y,
+                                      &dlocal_x, &dlocal_y);
+            ref_x = origin_x + c0 * local_x - s0 * local_y;
+            ref_y = origin_y + s0 * local_x + c0 * local_y;
+            ex = ref_x - cur_x;
+            ey = ref_y - cur_y;
+            dir_x = c0 * dlocal_x - s0 * dlocal_y;
+            dir_y = s0 * dlocal_x + c0 * dlocal_y;
+            dir_norm = hypotf(dir_x, dir_y);
+            if (dir_norm < 1.0e-4f)
+            {
+                float t2 = t + 1.0e-3f;
+                float lx2;
+                float ly2;
+
+                if (t2 > 9.42477796f)
+                {
+                    t2 = 9.42477796f;
+                }
+                (void)Board_Shape_HeartAt(s_result.size_a_m, t2, &lx2, &ly2,
+                                          NULL, NULL);
+                dir_x = c0 * (lx2 - local_x) - s0 * (ly2 - local_y);
+                dir_y = s0 * (lx2 - local_x) + c0 * (ly2 - local_y);
+                dir_norm = hypotf(dir_x, dir_y);
+            }
+            if (dir_norm > 1.0e-6f)
+            {
+                dir_x /= dir_norm;
+                dir_y /= dir_norm;
+            }
+            dir_x += HEART_VEL_KP * ex;
+            dir_y += HEART_VEL_KP * ey;
+            dir_norm = hypotf(dir_x, dir_y);
+            if (dir_norm > 1.0e-6f)
+            {
+                dir_x /= dir_norm;
+                dir_y /= dir_norm;
+            }
+        }
+        else
+        {
+            t = 9.42477796f;
+            (void)Board_Shape_HeartAt(s_result.size_a_m, t, &local_x, &local_y,
+                                      NULL, NULL);
+            ref_x = origin_x + c0 * local_x - s0 * local_y;
+            ref_y = origin_y + s0 * local_x + c0 * local_y;
+            ex = ref_x - cur_x;
+            ey = ref_y - cur_y;
+            dir_x = ex;
+            dir_y = ey;
+            dir_norm = hypotf(dir_x, dir_y);
+            if (dir_norm > 1.0e-6f)
+            {
+                dir_x /= dir_norm;
+                dir_y /= dir_norm;
+            }
+        }
+        {
+            float err = hypotf(ex, ey);
+
+            if (err > max_err)
+            {
+                max_err = err;
+            }
+        }
+        c = cosf(cur_yaw);
+        s = sinf(cur_yaw);
+        vx_body = (c * dir_x + s * dir_y) * speed;
+        vy_body = (-s * dir_x + c * dir_y) * speed;
+        if (Board_Control_UpdateVelocity(vx_body, vy_body) != BOARD_CONTROL_OK)
+        {
+            if (Board_Control_GetStatus(&st) == 0U)
+            {
+                Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+            }
+            else
+            {
+                Test_Fail(0U, 0U, (int8_t)st.reason);
+            }
+            return;
+        }
+
+        if (elapsed_ms >= total_ms)
+        {
+            if (Board_Control_GetStatus(&st) != 0U)
+            {
+                s_result.max_leg_yaw_rad = st.max_yaw_err;
+            }
+            s_result.max_leg_err_m = max_err;
+            s_result.legs_done = 1U;
+            s_result.loops_done = 1U;
+            s_result.phase = BOARD_TEST_CLOSURE;
+            Board_Control_StopWithReason(BOARD_CONTROL_REASON_TARGET);
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(HEART_VEL_POLL_MS));
+    }
+}
+
 static void Test_Task(void *arg)
 {
     uint32_t start_ms = HAL_GetTick();
@@ -361,6 +633,12 @@ static void Test_Task(void *arg)
         {
             s_result.vbus_rest_mv[pi] = s_result.vbus_min_mv[pi];
         }
+    }
+
+    if (s_result.shape == (uint8_t)BOARD_SHAPE_HEART_VEL)
+    {
+        Test_RunHeartVelocity(start_ms, start_x, start_y, start_yaw);
+        goto done;
     }
 
     if (s_result.shape != (uint8_t)BOARD_SHAPE_SQUARE)
@@ -568,6 +846,7 @@ static int Test_Start(uint8_t shape, uint16_t loops, float distance_m,
     s_result.size_a_m = size_a_m;
     s_result.size_b_m = size_b_m;
     s_result.leg_timeout_ms = leg_timeout_ms;
+    s_result.speed_mm_s = s_speed_mm_s;
     s_result.active = 1U;
     s_running = 1U;
 
@@ -586,6 +865,7 @@ static int Test_Start(uint8_t shape, uint16_t loops, float distance_m,
 int Board_ControlTest_Start(uint16_t loops, float distance_m, uint32_t leg_timeout_ms)
 {
     s_legs_total = 4U;
+    s_speed_mm_s = 0U;
     return Test_Start((uint8_t)BOARD_SHAPE_SQUARE, loops, distance_m,
                       distance_m, 0.0f, leg_timeout_ms);
 }
@@ -641,7 +921,30 @@ int Board_ControlTest_StartShape(Board_Shape_t shape, float size_a_m, float size
         return -4;
     }
     s_legs_total = (uint8_t)(points - 1U);
+    s_speed_mm_s = 0U;
     return Test_Start((uint8_t)shape, 1U, width_m, width_m, height_m, leg_timeout_ms);
+}
+
+int Board_ControlTest_StartHeartVelocity(float width_m, float speed_mps)
+{
+    if ((width_m < 0.3f) || (width_m > 1.6f) ||
+        !isfinite(speed_mps) || (speed_mps < 0.05f) ||
+        (speed_mps > HEART_VEL_MAX_MPS))
+    {
+        return -4;
+    }
+    if ((s_running != 0U) || (Board_Control_IsActive() != 0U))
+    {
+        return -1;
+    }
+    if (Board_Localization_IsEnabled() == 0U)
+    {
+        return -2;
+    }
+    s_legs_total = 1U;
+    s_speed_mm_s = (uint16_t)(speed_mps * 1000.0f + 0.5f);
+    return Test_Start((uint8_t)BOARD_SHAPE_HEART_VEL, 1U, width_m,
+                      width_m, 0.0f, 120000U);
 }
 
 void Board_ControlTest_Stop(void)

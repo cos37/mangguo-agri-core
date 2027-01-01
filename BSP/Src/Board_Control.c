@@ -489,6 +489,34 @@ int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms)
     return BOARD_CONTROL_OK;
 }
 
+int Board_Control_UpdateVelocity(float vx_mps, float vy_mps)
+{
+    if (!isfinite(vx_mps) || !isfinite(vy_mps) ||
+        (fabsf(vx_mps) > BOARD_CONTROL_MAX_VEL_MPS) ||
+        (fabsf(vy_mps) > BOARD_CONTROL_MAX_VEL_MPS))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    if (s_ready == 0U)
+    {
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+
+    Board_Control_Lock();
+    if ((s_status.active == 0U) ||
+        (s_cmd.mode != BOARD_CONTROL_MODE_VELOCITY))
+    {
+        Board_Control_Unlock();
+        return BOARD_CONTROL_ERR_NOT_READY;
+    }
+    s_cmd.vx_ff = vx_mps;
+    s_cmd.vy_ff = vy_mps;
+    s_cmd.epoch++;
+    s_status.reason = (uint8_t)BOARD_CONTROL_REASON_NONE;
+    Board_Control_Unlock();
+    return BOARD_CONTROL_OK;
+}
+
 int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
 {
     Board_Localization_Snapshot_t loc;

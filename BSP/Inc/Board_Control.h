@@ -114,6 +114,10 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms);
 // 返回 BOARD_CONTROL_OK；若当前未处于位置模式运行则返回 BOARD_CONTROL_ERR_NOT_READY。
 int Board_Control_UpdateTarget(float x_ref, float y_ref, uint32_t timeout_ms);
 
+// 连续速度曲线：速度模式运行中只更新车体系 vx/vy 前馈，不停止/不重新预检。
+// 总超时沿用 StartVelocity 的设置；返回 OK 或 ERR_NOT_READY/ERR_ARG。
+int Board_Control_UpdateVelocity(float vx_mps, float vy_mps);
+
 // 车体系速度模式：vx、vy 单位 m/s；yaw 保持当前值；超时停车。
 int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms);
 

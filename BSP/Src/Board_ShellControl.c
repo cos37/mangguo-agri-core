@@ -102,6 +102,8 @@ static const char *ShellControl_ShapeName(uint8_t shape)
             return "star";
         case BOARD_SHAPE_HEART:
             return "heart";
+        case BOARD_SHAPE_HEART_VEL:
+            return "heart_vel";
         case BOARD_SHAPE_SQUARE:
         default:
             return "square";
@@ -117,9 +119,11 @@ static void ShellControl_ShapeHelp(Shell *shell)
     shellPrint(shell,
                "       control shape heart [width_mm 300..1600] [leg_ms 2000..120000] (起点=下尖)\r\n");
     shellPrint(shell,
+               "       control shape heart_vel [width_mm 300..1600] [speed_mm_s 50..900] (速度曲线)\r\n");
+    shellPrint(shell,
                "       control shape status | stop; 起点=当前位姿, +x=当前前方, +y=当前左方\r\n");
     shellPrint(shell,
-               "       defaults: rect 1000x600, star/heart 800; leg_ms=30000\r\n");
+               "       defaults: rect 1000x600, star/heart 800, heart_vel 800/300; leg_ms=30000\r\n");
     shellPrint(shell,
                "       continuous: 段间 20mm 内切下一目标, 不重新预检/停车; 最后一段 TARGET 停车\r\n");
 }
@@ -135,6 +139,39 @@ static int ShellControl_ShapeStart(Shell *shell, Board_Shape_t shape, const char
         shellPrint(shell,
                    "control shape: STARTED %s a=%ldmm b=%ldmm leg_timeout=%ldms\r\n",
                    name, a_mm, b_mm, leg_ms);
+        shellPrint(shell,
+                   "control shape: poll 'control shape status' (or 'control test status'); stop with 'control shape stop'\r\n");
+        return 0;
+    }
+    if (rc == -1)
+    {
+        shellPrint(shell, "control shape: already running or control active\r\n");
+    }
+    else if (rc == -2)
+    {
+        shellPrint(shell, "control shape: EKF disabled; run 'ekf start'\r\n");
+    }
+    else if (rc == -3)
+    {
+        shellPrint(shell, "control shape: task create failed (heap?)\r\n");
+    }
+    else
+    {
+        shellPrint(shell, "control shape: bad argument/range\r\n");
+    }
+    return -1;
+}
+
+static int ShellControl_HeartVelStart(Shell *shell, long width_mm, long speed_mm_s)
+{
+    int rc = Board_ControlTest_StartHeartVelocity((float)width_mm / 1000.0f,
+                                                  (float)speed_mm_s / 1000.0f);
+
+    if (rc == 0)
+    {
+        shellPrint(shell,
+                   "control shape: STARTED heart_vel width=%ldmm speed=%ldmm/s\r\n",
+                   width_mm, speed_mm_s);
         shellPrint(shell,
                    "control shape: poll 'control shape status' (or 'control test status'); stop with 'control shape stop'\r\n");
         return 0;
@@ -246,10 +283,10 @@ static void ShellControl_TestStatus(Shell *shell)
                    (unsigned)(r.leg + 1U), (unsigned)legs_total,
                    (unsigned)r.legs_done, (unsigned long)r.elapsed_ms);
     }
-    shellPrint(shell, "config: shape=%s a=%ldmm b=%ldmm leg_timeout=%lums\r\n",
+    shellPrint(shell, "config: shape=%s a=%ldmm b=%ldmm leg_timeout=%lums speed=%umm/s\r\n",
                ShellControl_ShapeName(r.shape),
                (long)(r.size_a_m * 1000.0f), (long)(r.size_b_m * 1000.0f),
-               (unsigned long)r.leg_timeout_ms);
+               (unsigned long)r.leg_timeout_ms, (unsigned)r.speed_mm_s);
     shellPrint(shell, "start: x=%ldmm y=%ldmm yaw=%lddeg\r\n",
                (long)(r.start_x * 1000.0f), (long)(r.start_y * 1000.0f),
                (long)(r.start_yaw * 57.29578f));
@@ -547,6 +584,25 @@ static int Shell_CmdControl(int argc, char **argv)
                 return -1;
             }
             return ShellControl_ShapeStart(shell, BOARD_SHAPE_RECT, "rect", a, b, timeout);
+        }
+        if (strcmp(shape_name, "heart_vel") == 0)
+        {
+            long speed = 300;
+
+            a = 800;
+            if (((argc >= 4) && (ShellControl_ParseLong(argv[3], &a) != 0)) ||
+                ((argc >= 5) && (ShellControl_ParseLong(argv[4], &speed) != 0)))
+            {
+                shellPrint(shell, "control shape heart_vel: bad argument\r\n");
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            if ((a < 300) || (a > 1600) || (speed < 50) || (speed > 900))
+            {
+                ShellControl_ShapeHelp(shell);
+                return -1;
+            }
+            return ShellControl_HeartVelStart(shell, a, speed);
         }
         if ((strcmp(shape_name, "star") == 0) || (strcmp(shape_name, "heart") == 0))
         {
