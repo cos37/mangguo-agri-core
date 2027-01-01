@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **yaw I + scale1.04 1m 复测（2027-01-01 22:2x）**：`TARGET` **2.994s**，final error 3/4mm，
+>   `sway lat22mm/eyaw2°/omega674`，TEC **0**（CAN1/CAN2 均 0），missed=125，fresh=0F，
+>   loop=12ms/max=12ms；比原 10.466s 大幅改善。EKF 0.998m vs odom 0.987m；实际距离待用户测量
+>   （scale=1.04，若实际≈1.00m 则 scale 定稿）。当前 control IDLE、EKF 仍开、车在 1m 目标处。
+>
 > - **yaw PID 调参完成（2027-01-01 22:1x）**：COM8 接通后做 30° step 扫参（每次 MCU reset 清 TEC，
 >   再 `ekf start` + `control mode pd`）：
 >   - 原默认 kp8/kd2.5/slew0.20/lpf0.50/db1.0/0.08：`omega` ±890~1000 持续极限环，`cmdw` 反复
