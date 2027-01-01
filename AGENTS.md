@@ -66,7 +66,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
-> **2027-01-01 22:1x：形状测试段间连续换向（已编译，未烧录；用户先玩上一版）**：
+> **2027-01-01 22:1x：形状测试段间连续换向（已编译并烧录，Verified OK）**：
 > - 用户反馈“涉及换向，状态转换速度太慢，不能浪费时间在换向上”；本轮优化：
 >   - `Board_Control_UpdateTarget(x_ref,y_ref,timeout)`：位置模式运行中只更新世界系目标，
 >     **不 Stop / 不重新 Enable / 不 Preflight / 不 disable**；保留 yaw_ref 与速度斜坡连续性；
@@ -77,11 +77,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   - 只去掉段间状态切换，**未改加速度/减速度限幅或位置环参数**；拐点减速仍由现有 PD+FF 决定。
 >     切换半径取 20mm（心形最短段约 27mm，避免跳过短段）；`max_leg_err` 会包含该 20mm 通过半径，
 >     不是原来的 8mm 到位误差；最终 closure 仍按真实终点测。
-> - 构建 `text 166664 / data 41496 / bss 66664`，无 warning；**未烧录**（用户要求先别烧，板上仍是上一版 `93a2d39`）。
+> - 构建 `text 166664 / data 41496 / bss 66664`，无 warning；用户说“烧录吧”后已烧录
+>   （Verified OK，代码 `8417273`），板子复位运行；烧录/复位后未再发运动命令。
 > - 主机测试：`Test/shape_path` 两个测试 PASS（`test_shape_run` 用连续 UpdateTarget mock 验证 4/5/24 段）；
 >   修了 host 测试 `vTaskDelete` 用 longjmp 的 Windows 偶发崩溃（改为任务函数自然返回），200/200 稳定。
 >   `test_control` 仍因旧 `ms==20` 失败（非本轮）。
-> - 用户当前在玩上一版逐段停车的形状；**本轮未发运动/串口命令、未烧录**；等用户说烧再烧。
+> - 用户之前先玩上一版逐段停车的形状，随后要求烧录；**本轮烧录后未发运动/串口命令**，
+>   后续由用户测试连续换向版。
 >
 > **2027-01-01 21:5x：矩形/五角星/心形测试命令已上板（光流先放着）**：
 > - 用户要求先不调光流，新增 `control shape` 测试；本轮**已编译并烧录（Verified OK）**，
@@ -1235,7 +1237,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 - **2027-01-01（形状连续换向）**：新增 `Board_Control_UpdateTarget()`（运行中更新位置目标，不 Stop/预检/disable），
   `control shape` 改为第一段一次预检、之后 20mm 内连续切下一段、最后一段 TARGET 停车；`Board_ControlTest`
-  保留方波原行为。构建 `text 166664/data 41496/bss 66664`，**未烧录**（用户要求先别烧）；
+  保留方波原行为。构建 `text 166664/data 41496/bss 66664`，**已烧录 Verified OK**；
   `Test/shape_path` 两个测试 PASS，修 host longjmp 偶发崩溃后 200/200 稳定。
 - **2027-01-01（形状测试命令）**：新增 `Board_ShapePath` 纯几何路径与 `control shape rect|star|heart|status|stop`；
   `Board_ControlTest` 支持 4/5/24 段形状并保持 `control test` 方波行为；`control stop`/`yaw stop` 也会停测试任务。
