@@ -66,7 +66,7 @@
 // 1.5m/s² 约 0.67s 到 1m/s；减速限 4.0m/s² 保证收尾能刹住，避免冲过目标。
 // 2027-01-01：5×1 往返实际终点 +20cm，用户判断起步仍冲；加速 1.5→1.0m/s²（约 1s 到 1m/s）。
 #define BOARD_CONTROL_CMD_ACCEL_MPS2 0.50f
-#define BOARD_CONTROL_CMD_DECEL_MPS2 3.00f
+#define BOARD_CONTROL_CMD_DECEL_MPS2 4.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
 // 2027-01-01 yaw 阶跃调参最终值（30° step）：kp5/kd3.0/slew0.08/lpf0.20/db1.5°+0.10；
@@ -939,10 +939,17 @@ static void Board_Control_Task(void *arg)
                                      : ((float)BOARD_CONTROL_PERIOD_MS * 0.001f);
             const float dv_up = BOARD_CONTROL_CMD_ACCEL_MPS2 * cmd_dt;
             const float dv_dn = BOARD_CONTROL_CMD_DECEL_MPS2 * cmd_dt;
-            if (vx_cmd > (s_last_vx_cmd + dv_up)) { vx_cmd = s_last_vx_cmd + dv_up; }
-            else if (vx_cmd < (s_last_vx_cmd - dv_dn)) { vx_cmd = s_last_vx_cmd - dv_dn; }
-            if (vy_cmd > (s_last_vy_cmd + dv_up)) { vy_cmd = s_last_vy_cmd + dv_up; }
-            else if (vy_cmd < (s_last_vy_cmd - dv_dn)) { vy_cmd = s_last_vy_cmd - dv_dn; }
+            // 2027-01-02 根因：原逻辑按“vx_cmd 增大/减小”选 accel/decel，方向一换就反了。
+            // 倒车时刹车是 vx_cmd 从负值增大，会被 accel=0.5 限速 → 1m/s 要 2s 才能刹停，
+            // 于是倒车冲过目标再回补；decel 4.0 根本未作用在倒车刹车上。
+            // 改为按速度矢量幅值：幅值增大=加速，幅值减小=减速（正反向对称）。
+            const float old_mag = hypotf(s_last_vx_cmd, s_last_vy_cmd);
+            const float new_mag = hypotf(vx_cmd, vy_cmd);
+            const float dv = (new_mag >= old_mag) ? dv_up : dv_dn;
+            if (vx_cmd > (s_last_vx_cmd + dv)) { vx_cmd = s_last_vx_cmd + dv; }
+            else if (vx_cmd < (s_last_vx_cmd - dv)) { vx_cmd = s_last_vx_cmd - dv; }
+            if (vy_cmd > (s_last_vy_cmd + dv)) { vy_cmd = s_last_vy_cmd + dv; }
+            else if (vy_cmd < (s_last_vy_cmd - dv)) { vy_cmd = s_last_vy_cmd - dv; }
             s_last_vx_cmd = vx_cmd;
             s_last_vy_cmd = vy_cmd;
         }
