@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **100Hz 控制+估计（2027-01-01 19:0x）**：用户要求 control 100Hz + EKF 100Hz + 双 CAN，关掉控制不用的
+>   电流查询帧；已改 `BOARD_CONTROL_PERIOD_MS=10`、`LOC_PERIOD_MS=10`、sync 100Hz、current query=0；
+>   另按用户实测 actual 0.95m / EKF≈0.994m 加 `BOARD_ODOM_SCALE=0.95`（odom/EKF 位置和速度同缩放）。
+>   已编译烧录，待清场测试；重点看 loop/TEC/missed/实际距离。若 TEC 高再退 sync 50Hz。
+>
 > - **100Hz 控制试验（2027-01-01 18:9x）**：control 100Hz + EKF 50Hz + sync 50Hz（每 2 拍发一次）；
 >   F1 3.242s/lat67/eyaw4/omega785、TEC0/missed0；F2 3.136s/lat44/eyaw3/omega813、TEC0/missed0；
 >   B1 3.497s/lat30；B2 2.102s/lat66、TEC138/missed94；B2 后 TEC 高停止，未跑 F3，post TEC76。

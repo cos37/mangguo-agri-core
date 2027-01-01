@@ -18,9 +18,9 @@
 #define BOARD_CONTROL_TASK_PRIO    5U
 // 先做 0.5m/s 的 5×1m 精度测试：50Hz 控制/EKF + 50Hz 全同步 + 四轮全应答 + 异步 EKF 查询。
 // 100Hz 全同步已用不动车 hold 验证 EKF 不再 abort，但 TEC 会升到 141，等精度测试后再升级。
-// 2027-01-01 100Hz 试验（control 100Hz/EKF 50Hz/sync 50Hz）未收益：F1/F2 TARGET 3.24/3.14s、
-// lat 67/44mm，B2 后 CAN1 TEC 138；回退 50Hz 稳定基线。
-#define BOARD_CONTROL_PERIOD_MS    20U
+// 2027-01-01 100Hz control + 100Hz EKF + 100Hz sync；关闭电流查询、用双 CAN。
+// 若 TEC 仍高，再退回 sync 50Hz；先验证控制/估计双 100Hz 是否可行。
+#define BOARD_CONTROL_PERIOD_MS    10U
 // 用户实测 10 的加速延迟过大；按 Emm42 语义 acc=0 不做加减速曲线，速度指令直接生效。
 #define BOARD_CONTROL_ACC          0U
 // ACC=0 时电机不做曲线；在控制层做快速轮速斜坡（0.5m/s 约 80~100ms 到位），

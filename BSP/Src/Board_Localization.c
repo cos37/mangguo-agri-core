@@ -22,7 +22,8 @@
 #include <string.h>
 
 // 位置异步查询与控制均为 50Hz。
-#define LOC_PERIOD_MS          20U
+// 2027-01-01 100Hz EKF 试验：控制/EKF 都 10ms；关闭控制不用的电流查询帧。
+#define LOC_PERIOD_MS          10U
 #define LOC_TASK_STACK_WORDS   1024U
 #define LOC_TASK_PRIO          4U
 #define LOC_GYRO_MAX_AGE_MS    200U
@@ -197,7 +198,8 @@ static void Loc_Task(void *arg)
         }
         wheel_ok = (out.pos_fresh_mask == 0x0FU) ? 1U : 0U;
         now = HAL_GetTick();
-        query_fail_mask = Loc_SendQueries(motors, ((updates % 10U) == 0U) ? 1U : 0U);
+        // 100Hz 控制/EKF 下不再发控制不用的电流查询（0x27），把 CAN 带宽留给位置查询/速度同步。
+        query_fail_mask = Loc_SendQueries(motors, 0U);
 
         // 必须同时有 yaw 和 omega 帧；只有角速度时不能把 yaw=0 当成有效测量。
         if ((Board_Imu_GetSnapshot(&imu_snap) != 0U) && (imu_snap.ready != 0U) &&
@@ -300,7 +302,7 @@ static void Loc_Task(void *arg)
                     int32_t delta = ms[i].real_position - prev_pos[i];
                     prev_pos[i] = ms[i].real_position;
                     wheel_delta[i] = mecanum_counts_to_m(&s_params, (float)delta) *
-                                     s_wheel_sign[i];
+                                     s_wheel_sign[i] * BOARD_ODOM_SCALE;
                     wheel_mps[i] = wheel_delta[i] / wheel_dt;
                 }
                 mecanum_odom_step(&s_params, &odom, wheel_delta);
