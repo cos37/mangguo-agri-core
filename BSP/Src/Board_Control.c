@@ -256,13 +256,14 @@ static int Board_Control_Preflight(void)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
-    if (Board_Motor_EnableAll(1U, 1U) != 0)
+    // 2027-01-01 去同步帧试验：enable 和零速都用 sync=0/不等 ACK，不再发 FF66。
+    if (Board_Motor_EnableAll(1U, 0U) != 0)
     {
         (void)Board_Motor_StopAll();
         (void)Board_Motor_EnableAll(0U, 0U);
         return BOARD_CONTROL_ERR_BUS;
     }
-    if (Board_Motor_SetWheelRpmSync(zero, BOARD_CONTROL_ACC, 1U) != 0)
+    if (Board_Motor_SetWheelRpmStream(zero, BOARD_CONTROL_ACC) != 0)
     {
         (void)Board_Motor_StopAll();
         (void)Board_Motor_EnableAll(0U, 0U);
@@ -840,17 +841,13 @@ static void Board_Control_Task(void *arg)
                 wheel_rpm[i] = target;
             }
         }
-        // 100Hz 控制/EKF、50Hz 执行器：每 2 拍发一次四轮同步速度，减少 CAN 帧，
-        // 给 100Hz 的四轮位置查询让出响应时间（上一次 100Hz sync 时 rear 位置 fresh 丢）。
-        if ((send_cycle & 1U) == 0U)
+        // 2027-01-01 去同步帧试验：四轮直接流式速度（sync=0，收到即执行），
+        // 不再每拍/隔拍发 FF66；看 RL 的 0x36 位置回报是否更容易跟上 100Hz。
+        (void)send_cycle;
+        if (Board_Motor_SetWheelRpmStream(wheel_rpm, BOARD_CONTROL_ACC) != 0)
         {
-            if (Board_Motor_SetWheelRpmSync(wheel_rpm, BOARD_CONTROL_ACC, 0U) != 0)
-            {
-                send_cycle++;
-                continue;
-            }
+            continue;
         }
-        send_cycle++;
 
         elapsed = HAL_GetTick() - cmd.start_ms;
         Board_Control_Lock();
