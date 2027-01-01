@@ -87,6 +87,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **ramp 修复后 5×1 往返：实际 +4cm（2027-01-02 01:0x）**：从起点连续 10 段（前进/倒车各
+>   5 次，全程同一 EKF 帧、不 stop/reset）；**10/10 TARGET**，TEC 全程 **0**，fresh0F；
+>   每段 T 3.684~4.103s；final target `37,8mm`，EKF `39,14mm`（3.9cm），odom `19,6mm`，
+>   final error `-1/-6mm`，`sway lat6mm/eyaw1°/omega161`；**用户实测终点在起点前 +4cm**
+>   （修复前 +41cm），ramp 对称化后倒车 1m 动作与前进一致，实际误差降到 cm 级。
+>   仍待：0.5m/s 最终速度验证、地毯/光流；5×1 可再复测一次确认。
+>
 > - **ramp 修复验证：倒车 1m 刚好踩线（2027-01-02 00:9x）**：从起点 `control move -1000 0 30000`；
 >   `TARGET` **3.611s**（修复前 5.973/6.113s），final error **ex=0 ey=-5mm**，`sway lat4mm/
 >   eyaw1°/omega496`，TEC0，fresh0F；EKF `-0.157,-0.982 yaw80.64°` vs odom `-0.149,-0.983
