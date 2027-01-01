@@ -87,6 +87,12 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **缓启动试验（2027-01-01 20:2x）**：用户指出误差主要在启动时。根因：1m 目标 FF 用
+>   `sqrt(2*1.0*rem)` 在 rem=1m 直接给 1.0m/s 阶跃；`WHEEL_SLEW_RPM_S=8000` 约 31ms 到 1m/s，
+>   起步打滑/yaw 冲击。已对最终 `vx_cmd/vy_cmd` 加加速度限幅：**加速 1.5m/s²（约 0.67s 到
+>   1m/s）、减速 4.0m/s²**；`Begin/Stop/Abort` 重置限幅状态。已编译烧录，待清场测试；
+>   看 TARGET/lat/yaw/实际距离，若还冲可再降加速或加 S 曲线 jerk 限幅。
+>
 > - **80Hz 级复测（2027-01-01 20:0x）**：F1 TARGET 4.180s/lat61/eyaw4/omega1084；F2 3.283s/lat23/eyaw2/omega997；
 >   B1 3.633s/lat28；三次 TARGET，TEC0，missed=1/2/3，全程 fresh=0F/wheel_ok=1。
 >   **80Hz fresh 稳、missed 极低**；lat 23~61mm，TARGET 3.3~4.2s。用户实测约 96cm，

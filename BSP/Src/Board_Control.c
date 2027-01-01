@@ -62,6 +62,10 @@
 // 位置模式梯形速度前馈：减速段独立加速度，避免“刹不住”。
 #define BOARD_CONTROL_PD_FF_ACCEL_MPS2 0.80f
 #define BOARD_CONTROL_PD_FF_DECEL_MPS2 1.00f
+// 2027-01-01 缓启动：对最终 vx/vy 指令做加速度限幅，起步不再从 0 阶跃到 1m/s。
+// 1.5m/s² 约 0.67s 到 1m/s；减速限 4.0m/s² 保证收尾能刹住，避免冲过目标。
+#define BOARD_CONTROL_CMD_ACCEL_MPS2 1.50f
+#define BOARD_CONTROL_CMD_DECEL_MPS2 4.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
 #define BOARD_CONTROL_PD_KP_YAW   8.00f
@@ -118,6 +122,8 @@ static uint8_t s_use_pd = 1U; // 2027-01-01 用户决定不用 LQR：默认 PD+F
 static float s_omega_filt;    // PD yaw 的 omega 一阶低通
 static float s_lat_i;         // 横向位置积分（m*s）
 static float s_last_omega_cmd;
+static float s_last_vx_cmd;
+static float s_last_vy_cmd;
 static uint32_t s_loop_last_tick;
 static uint32_t s_sync_acc_ms;
 static uint16_t s_loop_ms;
@@ -243,6 +249,8 @@ static void Board_Control_Abort(Board_Control_Reason_t reason)
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_last_vx_cmd = 0.0f;
+    s_last_vy_cmd = 0.0f;
     s_lat_i = 0.0f;
 }
 
@@ -324,6 +332,8 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_last_vx_cmd = 0.0f;
+    s_last_vy_cmd = 0.0f;
     s_lat_i = 0.0f;
     s_loop_last_tick = 0U;
     s_sync_acc_ms = 0U;
@@ -471,6 +481,8 @@ void Board_Control_StopWithReason(Board_Control_Reason_t reason)
     memset(s_ramp_rpm, 0, sizeof(s_ramp_rpm));
     s_omega_filt = 0.0f;
     s_last_omega_cmd = 0.0f;
+    s_last_vx_cmd = 0.0f;
+    s_last_vy_cmd = 0.0f;
     s_lat_i = 0.0f;
 
     (void)Board_Motor_StopAll();
@@ -789,6 +801,20 @@ static void Board_Control_Task(void *arg)
             s_last_omega_cmd = omega_cmd;
         }
 
+        {
+            // 缓启动：vx/vy 指令按加速度/减速度限幅，避免起步 0→1m/s 阶跃造成轮子打滑和 yaw 冲击。
+            const float cmd_dt = (s_loop_ms > 0U)
+                                     ? ((float)s_loop_ms * 0.001f)
+                                     : ((float)BOARD_CONTROL_PERIOD_MS * 0.001f);
+            const float dv_up = BOARD_CONTROL_CMD_ACCEL_MPS2 * cmd_dt;
+            const float dv_dn = BOARD_CONTROL_CMD_DECEL_MPS2 * cmd_dt;
+            if (vx_cmd > (s_last_vx_cmd + dv_up)) { vx_cmd = s_last_vx_cmd + dv_up; }
+            else if (vx_cmd < (s_last_vx_cmd - dv_dn)) { vx_cmd = s_last_vx_cmd - dv_dn; }
+            if (vy_cmd > (s_last_vy_cmd + dv_up)) { vy_cmd = s_last_vy_cmd + dv_up; }
+            else if (vy_cmd < (s_last_vy_cmd - dv_dn)) { vy_cmd = s_last_vy_cmd - dv_dn; }
+            s_last_vx_cmd = vx_cmd;
+            s_last_vy_cmd = vy_cmd;
+        }
         mecanum_inverse(&s_params, vx_cmd, vy_cmd, omega_cmd, wheel_mps);
         {
             // 四轮最大轮端速度 = (600/5.18) * 2πR / 60 ≈ 0.467 m/s。
