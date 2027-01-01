@@ -1,18 +1,36 @@
 // Deliver one simulated fast reply inside the query call. The published positions
 // must still be the ones whose pos_fresh flags the task checked before that call.
 #include "Board_Localization.h"
+#include "Board_Flow.h"
 #include "Board_Motor.h"
 #include "Board_Imu.h"
 #include "task.h"
 #include <setjmp.h>
 #include <stdio.h>
+#include <string.h>
 
 static HostTask ekf;
 static jmp_buf finished;
 static unsigned cycle, reads;
+static uint32_t flow_frames, flow_valid_frames;
 static emm42_motor_t motors[4];
 
 uint32_t HAL_GetTick(void) { return cycle * 20U; }
+uint8_t Board_Flow_GetSnapshot(Board_Flow_Snapshot_t *out)
+{
+    if (out == NULL) return 0;
+    memset(out, 0, sizeof(*out));
+    out->ready = 1;
+    out->valid = (flow_frames > 0U) ? 1U : 0U;
+    out->frames = flow_frames;
+    out->valid_frames = flow_valid_frames;
+    out->last_frame_ms = HAL_GetTick();
+    out->data.valid = 1;
+    out->data.timespan_us = 20000U;
+    out->data.flow_y_rad_s = 1.0f;
+    out->data.flow_x_rad_s = 0.0f;
+    return 1;
+}
 BaseType_t host_create(HostTask fn, const char *name, TaskHandle_t *handle)
 {
     (void)name; (void)handle;
@@ -57,6 +75,12 @@ void vTaskDelayUntil(TickType_t *last, uint32_t ms)
         }
         if (cycle == 4) {
             assert(s.updates == 3 && s.missed == 1);
+            // 光流诊断与 FUSION 开关无关：第 2 拍消费 1 帧，第 3 拍跳过 1 帧只取最新。
+            assert(s.flow_proc_frames == 2U);
+            assert(s.flow_skipped_frames == 1U);
+            assert(s.flow_proc_time_us == 40000U);
+            assert(s.flow_sum_fwd_m > 0.005f);
+            assert(s.flow_sum_left_m < 0.0f);
             longjmp(finished, 1);
         }
     }
@@ -69,6 +93,15 @@ void vTaskDelayUntil(TickType_t *last, uint32_t ms)
     if (cycle == 3) {
         motors[BOARD_MOTOR_FR].pos_fresh = 0;
         motors[BOARD_MOTOR_RL].pos_fresh = 0;
+    }
+    // 第 2 拍来 1 帧 valid；第 3 拍直接到第 3 帧（模拟拍间丢 1 帧）。
+    if (cycle == 2) {
+        flow_frames = 1U;
+        flow_valid_frames = 1U;
+    }
+    if (cycle == 3) {
+        flow_frames = 3U;
+        flow_valid_frames = 3U;
     }
 }
 

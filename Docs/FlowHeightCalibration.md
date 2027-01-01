@@ -151,3 +151,42 @@ flow: sum_x=+26786，sum_y=-2548；left=+flow_x 正确
 - 目前结论：**control 用 odom-only**；flow 仅监视。下一步要在 flow-on 运行中同步记录
   flow raw 与 odom/实际，分析是 flow 丢帧/时序、速度相关尺度变化还是地面纹理/光照影响；
   在未查清前不再改 scale 或启用 flow 融合。
+
+## 1m/s 高速欠计与“原始累计 vs EKF 消费”诊断（2027-01-01）
+
+### 已知现象
+
+- 2026-12-31 21:58 `sprint_1m_tuned`（flow 融合开）：目标 1m，**实际 1.25m**、
+  odom 1.241m、EKF 仅 **1.007m**，即 flow 把 EKF 向下拉了约 20%；控制为追到 EKF 的
+  1.0m 目标而多走了约 25cm。
+- 这不是“融合开关”本身能解释的：必须确认缺口在 flow 传感器原始输出、EKF 消费时序，
+  还是高度/尺度标定，不能继续盲调 scale。
+
+### 新增诊断（已编译，未实车）
+
+- `Board_Flow` 对每个 **valid** 帧累计：`valid_frames`、`sum_x`、`sum_y`、
+  `max|x|`、`max|y|`、`sum_timespan_us`；`flow status` 打印，`flow reset` 清零。
+  这些统计**不随 EKF 融合开关变化**，也不改 `frames` 计数。
+- `Board_Localization` 在 EKF 任务侧累计：`flow calc: frames/skipped/time/sum_fwd/sum_left`
+  （`ekf status` 打印）；同样**不管 `BOARD_FLOW_FUSION` 是否打开**都统计。
+  `skipped` 是两次读取之间跳过的 valid 帧数（>1 帧/拍），`sum_fwd/sum_left` 是
+  EKF 实际用于位置更新的体坐标累计位移（mm）。
+- `flow status` 的 `flow raw dist` 用 `sum_x/sum_y`、平均 timespan、当前
+  `HEIGHT/SCALE` 估算原始总位移，仅作诊断；逐帧用 `flow_dt` 更准。
+- 诊断版本构建：`text 162184 / data 41492 / bss 66376`；`Test/control_trace`
+  localization 主机测试 PASS（含 flow 丢帧诊断断言）。
+
+### 下次清场测试步骤（先不要改 FUSION）
+
+1. `flow reset`，`ekf start`，记录 `flow status` / `ekf status` 基线；
+2. 保持 `BOARD_FLOW_FUSION=0`，`control move 1000 0 30000`；
+3. 停下后 `flow status`、`ekf status`、`can`，并量实际距离；
+4. 比较 `flow raw dist`、`flow calc sum_fwd`、odom、实际：
+   - raw 距离也小 → 传感器原始值/高度/饱和/scale 问题（先看 `max|x|/max|y|` 是否顶到
+     模块上限；有效高度 0.15m 时 1m/s≈6.7rad/s，PMW3901 常见角速度上限约 7.4rad/s）；
+   - raw 对、EKF sum 小 → 拍间丢帧/时序（做 Phase 2：消费所有新帧 + 时间对齐）；
+   - 两者都对但仍与 odom 不一致 → 再考虑 6 状态速度 EKF / 自适应权重。
+
+> 注意：`max|flow_x|/max|flow_y|` 只是每帧最大幅值，**不能单独证明饱和**；
+> 需结合该速度下的理论角速度与原始累计是否与位移线性。
+

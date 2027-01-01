@@ -68,6 +68,13 @@ static void Shell_EkfPrintStatus(Shell *shell)
     shellPrint(shell, "flow: ok=%u used=%u age=%ums frames=%lu\r\n",
                (unsigned)s.flow_ok, (unsigned)s.flow_used,
                (unsigned)s.flow_age_ms, (unsigned long)s.flow_frames);
+    shellPrint(shell,
+               "flow calc: frames=%lu skipped=%lu time=%lums sum_fwd=%ldmm sum_left=%ldmm\r\n",
+               (unsigned long)s.flow_proc_frames,
+               (unsigned long)s.flow_skipped_frames,
+               (unsigned long)(s.flow_proc_time_us / 1000U),
+               (long)(s.flow_sum_fwd_m * 1000.0f),
+               (long)(s.flow_sum_left_m * 1000.0f));
     shellPrint(shell, "wheel: ok=%u mps=[", (unsigned)s.wheel_ok);
     {
         uint32_t i;

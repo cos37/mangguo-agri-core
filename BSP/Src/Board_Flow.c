@@ -23,9 +23,16 @@ static StreamBufferHandle_t s_rx;
 static SemaphoreHandle_t s_lock;
 static Board_Flow_Snapshot_t s_snapshot;
 static volatile uint8_t s_reinit_request;
+static volatile uint8_t s_reset_stats_request;
 static uint8_t s_ready;
 static uint32_t s_config_attempts;
 static uint32_t s_last_frame_ms;
+static uint32_t s_valid_frames;
+static int32_t s_sum_x;
+static int32_t s_sum_y;
+static int32_t s_max_abs_x;
+static int32_t s_max_abs_y;
+static uint32_t s_sum_timespan_us;
 
 static void Flow_Publish(void)
 {
@@ -46,6 +53,12 @@ static void Flow_Publish(void)
     s_snapshot.last_frame_ms = s_last_frame_ms;
     s_snapshot.ready = s_ready;
     s_snapshot.valid = (s_ready && (s_flow.data.valid != 0U)) ? 1U : 0U;
+    s_snapshot.valid_frames = s_valid_frames;
+    s_snapshot.sum_x = s_sum_x;
+    s_snapshot.sum_y = s_sum_y;
+    s_snapshot.max_abs_x = s_max_abs_x;
+    s_snapshot.max_abs_y = s_max_abs_y;
+    s_snapshot.sum_timespan_us = s_sum_timespan_us;
     xSemaphoreGive(s_lock);
 }
 
@@ -72,6 +85,26 @@ static uint32_t Flow_Drain(void)
         if (lc307_parse_byte(&s_flow, byte))
         {
             parsed++;
+            if (s_flow.data.valid != 0U)
+            {
+                int32_t fx = (int32_t)s_flow.data.flow_x;
+                int32_t fy = (int32_t)s_flow.data.flow_y;
+                int32_t ax = (fx < 0) ? -fx : fx;
+                int32_t ay = (fy < 0) ? -fy : fy;
+
+                s_valid_frames++;
+                s_sum_x += fx;
+                s_sum_y += fy;
+                if (ax > s_max_abs_x)
+                {
+                    s_max_abs_x = ax;
+                }
+                if (ay > s_max_abs_y)
+                {
+                    s_max_abs_y = ay;
+                }
+                s_sum_timespan_us += (uint32_t)s_flow.data.timespan_us;
+            }
         }
     }
     if (parsed > 0U)
@@ -232,6 +265,18 @@ static void Board_Flow_Task(void *arg)
 
     for (;;)
     {
+        if (s_reset_stats_request != 0U)
+        {
+            s_reset_stats_request = 0U;
+            s_valid_frames = 0U;
+            s_sum_x = 0;
+            s_sum_y = 0;
+            s_max_abs_x = 0;
+            s_max_abs_y = 0;
+            s_sum_timespan_us = 0U;
+            Flow_Publish();
+        }
+
         if (s_reinit_request != 0U)
         {
             s_reinit_request = 0U;
@@ -300,6 +345,11 @@ void Board_Flow_Init(void)
 void Board_Flow_RequestInit(void)
 {
     s_reinit_request = 1U;
+}
+
+void Board_Flow_ResetStats(void)
+{
+    s_reset_stats_request = 1U;
 }
 
 uint8_t Board_Flow_GetSnapshot(Board_Flow_Snapshot_t *out)

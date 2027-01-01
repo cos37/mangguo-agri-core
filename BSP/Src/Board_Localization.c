@@ -135,6 +135,12 @@ static void Loc_Task(void *arg)
     float extrap_ms = 0.0f;
     uint8_t extrap_active = 0U;
     uint32_t last_flow_frames = 0U;
+    uint32_t last_valid_flow_frames = 0U;
+    uint32_t flow_proc_frames = 0U;
+    uint32_t flow_skipped_frames = 0U;
+    uint32_t flow_proc_time_us = 0U;
+    float flow_sum_fwd_m = 0.0f;
+    float flow_sum_left_m = 0.0f;
     uint8_t query_fail_mask = 0U;
     TickType_t last_wake = xTaskGetTickCount();
 
@@ -256,6 +262,12 @@ static void Loc_Task(void *arg)
             extrap_ms = 0.0f;
             extrap_active = 0U;
             last_flow_frames = flow_snap.frames;
+            last_valid_flow_frames = flow_snap.valid_frames;
+            flow_proc_frames = 0U;
+            flow_skipped_frames = 0U;
+            flow_proc_time_us = 0U;
+            flow_sum_fwd_m = 0.0f;
+            flow_sum_left_m = 0.0f;
             flow_used = 0U;
             if (wheel_ok != 0U)
             {
@@ -355,18 +367,16 @@ static void Loc_Task(void *arg)
                 mecanum_pos_ekf_update_yaw(&ekf, gyro_yaw);
             }
 
-            /* 光流位置增量观测：x_meas = 本轮起点 + 光流位移（世界系）。
-               只有本轮有新帧、valid、年龄合格才更新；否则只用 odom/陀螺仪预测。 */
-            if ((BOARD_FLOW_FUSION != 0U) && (flow_ok != 0U) &&
-                (flow_snap.frames != last_flow_frames))
+            /* 光流：每帧都算一次体坐标位移（即使 FUSION=0 也做诊断统计）；
+               只有 FUSION=1 才用 x_meas = 本轮起点 + 光流位移（世界系）更新 EKF。
+               之前的 28.5° 安装角已由手持标定否定，ROT_DEG 现为 7.2°，
+               由 Loc_FlowToBody 统一处理。 */
+            if ((flow_ok != 0U) && (flow_snap.frames != last_flow_frames))
             {
                 float flow_dt = (float)flow_snap.data.timespan_us / 1000000.0f;
+                uint32_t new_valid;
                 float fdx;
                 float fdy;
-                float cy;
-                float sy;
-                float wx;
-                float wy;
                 float fwd;
                 float left;
 
@@ -374,18 +384,38 @@ static void Loc_Task(void *arg)
                 {
                     flow_dt = dt;
                 }
-                // 2026-12-31 手动推车：flow 轴与车体轴有约 28.5° 安装夹角，
-                // 先用 Loc_FlowToBody 旋转到车体 (forward,left)，再转到世界系。
                 Loc_FlowToBody(&flow_snap.data, &fwd, &left);
                 fdx = fwd * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE * flow_dt;
                 fdy = left * BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE * flow_dt;
-                cy = cosf(ekf.x[MECANUM_POS_EKF_YAW]);
-                sy = sinf(ekf.x[MECANUM_POS_EKF_YAW]);
-                wx = cy * fdx - sy * fdy;
-                wy = sy * fdx + cy * fdy;
-                mecanum_pos_ekf_update_flow(&ekf, x_before + wx, y_before + wy);
+
+                /* valid 帧计数比 frames 更准：invalid 帧不参与融合。两次读取之间
+                   若有 >1 个 valid 帧，当前代码只取最新帧，其余记入 skipped。 */
+                new_valid = flow_snap.valid_frames - last_valid_flow_frames;
+                if (new_valid == 0U)
+                {
+                    new_valid = 1U;
+                }
+                if (new_valid > 1U)
+                {
+                    flow_skipped_frames += new_valid - 1U;
+                }
+                last_valid_flow_frames = flow_snap.valid_frames;
+                flow_proc_frames++;
+                flow_proc_time_us += (uint32_t)(flow_dt * 1000000.0f);
+                flow_sum_fwd_m += fdx;
+                flow_sum_left_m += fdy;
+
+                if (BOARD_FLOW_FUSION != 0U)
+                {
+                    float cy = cosf(ekf.x[MECANUM_POS_EKF_YAW]);
+                    float sy = sinf(ekf.x[MECANUM_POS_EKF_YAW]);
+                    float wx = cy * fdx - sy * fdy;
+                    float wy = sy * fdx + cy * fdy;
+
+                    mecanum_pos_ekf_update_flow(&ekf, x_before + wx, y_before + wy);
+                    flow_used = 1U;
+                }
                 last_flow_frames = flow_snap.frames;
-                flow_used = 1U;
             }
 
             /* 控制 D 项用的速度：odom 优先，缺轮时用光流，二者都没有就衰减；
@@ -469,6 +499,11 @@ static void Loc_Task(void *arg)
         out.flow_used = flow_used;
         out.flow_age_ms = flow_age;
         out.flow_frames = flow_snap.frames;
+        out.flow_proc_frames = flow_proc_frames;
+        out.flow_skipped_frames = flow_skipped_frames;
+        out.flow_proc_time_us = flow_proc_time_us;
+        out.flow_sum_fwd_m = flow_sum_fwd_m;
+        out.flow_sum_left_m = flow_sum_left_m;
         for (i = 0U; i < 4U; i++)
         {
             out.wheel_pos[i] = ms[i].real_position;

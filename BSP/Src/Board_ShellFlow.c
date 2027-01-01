@@ -1,12 +1,14 @@
 // LetterShell 测试指令：LC307 光流模块状态/实时帧/离线帧解析。
 // 正式控制/EKF 请调用 Board_Flow_GetSnapshot()，不要通过这些命令取数据。
 #include "Board_Flow.h"
+#include "Board_Config.h"
 #include "Board_Shell.h"
 #include "lc307.h"
 #include "shell.h"
 #include "main.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -71,6 +73,25 @@ static void Flow_PrintStatus(Shell *shell)
     if (snap.frames > 0U)
     {
         Flow_PrintData(shell, &snap.data);
+    }
+    shellPrint(shell,
+               "flow raw: valid_frames=%lu sum_x=%ld sum_y=%ld max|x|=%ld max|y|=%ld t_us=%lu\r\n",
+               (unsigned long)snap.valid_frames, (long)snap.sum_x,
+               (long)snap.sum_y, (long)snap.max_abs_x,
+               (long)snap.max_abs_y, (unsigned long)snap.sum_timespan_us);
+    if ((snap.valid_frames > 0U) && (snap.sum_timespan_us > 0U))
+    {
+        float avg_dt_s = ((float)snap.sum_timespan_us /
+                          (float)snap.valid_frames) / 1000000.0f;
+        float mag = hypotf((float)snap.sum_x, (float)snap.sum_y);
+        float dist_mm = mag * avg_dt_s * (1.0f / 200.0f) *
+                        BOARD_FLOW_HEIGHT_M * BOARD_FLOW_SCALE * 1000.0f;
+        /* 仅供诊断：假设 timespan 基本恒定；逐帧用 firmware 的 flow_dt 更准。 */
+        shellPrint(shell,
+                   "flow raw dist: mag=%ldmm avg_t=%ldus (height_mm=%ld scale_x100=%ld)\r\n",
+                   (long)dist_mm, (long)(avg_dt_s * 1000000.0f),
+                   (long)(BOARD_FLOW_HEIGHT_M * 1000.0f),
+                   (long)(BOARD_FLOW_SCALE * 100.0f));
     }
 }
 
@@ -177,7 +198,7 @@ static int Shell_CmdFlow(int argc, char *argv[])
     if (argc < 2)
     {
         shellPrint(shell,
-                   "flow status | test [ms] | init | decode <28 hex chars>\r\n");
+                   "flow status | test [ms] | init | reset | decode <28 hex chars>\r\n");
         return 0;
     }
     if (strcmp(argv[1], "status") == 0)
@@ -195,12 +216,18 @@ static int Shell_CmdFlow(int argc, char *argv[])
         shellPrint(shell, "flow: init requested (listen/config in background)\r\n");
         return 0;
     }
+    if (strcmp(argv[1], "reset") == 0)
+    {
+        Board_Flow_ResetStats();
+        shellPrint(shell, "flow: raw stats reset requested\r\n");
+        return 0;
+    }
     if (strcmp(argv[1], "decode") == 0)
     {
         return Shell_FlowDecode(shell, argc, argv);
     }
     shellPrint(shell,
-               "flow status | test [ms] | init | decode <28 hex chars>\r\n");
+               "flow status | test [ms] | init | reset | decode <28 hex chars>\r\n");
     return 0;
 }
 

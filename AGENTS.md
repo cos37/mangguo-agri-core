@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2026-12-31（Asia/Shanghai）
+- 最后更新：2027-01-01（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -66,6 +66,27 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2027-01-01 21:3x：光流消费诊断版（接替会话；已编译未烧录，暂时不实车）**：
+> - 上一轮 5×1 实际 +4cm 已提交 `2635809`。车当前 control IDLE / EKF off / CAN TEC0 / LED ON，停在 5×1 终点。
+> - AGENTS 待办仍是「0.5m/s 最终速度验证 + 光流/地毯」；当前速度上限是 `efca881` **临时提高**的 1.0m/s。
+>   用户确认 **1m/s + 5×1m 已通过**，本轮暂时不实车，先做光流诊断。
+> - 光流诊断已编译通过（`text 162184 / data 41492 / bss 66376`，无 warning；**未烧录**）：
+>   - `flow status` 增加 `valid_frames/sum_x/sum_y/max|x|/max|y|/t_us`（只统计 valid 帧）和
+>     `flow raw dist`；新增 `flow reset` 清零（不影响 `frames`/EKF）。
+>   - `ekf status` 增加 `flow calc: frames/skipped/time/sum_fwd/sum_left`；**BOARD_FLOW_FUSION=0 也统计**，
+>     用于不融合时的基线采集；`skipped` = 两次读取之间跳过的 valid 帧数（>1 帧/拍）。
+>   - 目的：查 1m/s flow-on 时 EKF 1.007m vs 实际 1.25m / odom 1.241m 的 20% 缺口究竟是
+>     **flow 原始值偏小**（高度/scale/高速饱和）还是 **EKF 拍间丢帧/时序**。
+>   - 待验证假设：PMW3901/LC307 高速角速度上限；有效高度 0.15m 时 1m/s≈6.7rad/s、1.25m/s≈8.3rad/s，
+>     可能超过约 7.4rad/s 的上限（**未证实，需要用 max|x|/max|y| 和原始累计确认**）。
+> - 主机测试：`Test/control_trace` 的 **localization PASS**（补了 `mecanum_pos_ekf.c` 链接、
+>   flow 诊断断言和 `Board_Flow_GetSnapshot` 桩）；`Model/KF/test` 的 EKF/flow-fusion PASS。
+>   `test_control` 仍失败于旧假设 `ms==20`（控制周期已改 12ms），**非本轮改动**；待后续更新用例。
+> - 下一步（清场后）：先 `flow reset`，记录 `flow status`/`ekf status` 基线 → `ekf start`（**保持
+>   `BOARD_FLOW_FUSION=0`**）→ `control move 1000 0 30000` → 结束后 `flow status`/`ekf status`/`can`，
+>   比较 raw dist、EKF flow sum、odom、实际。若 raw 距离也偏小 → 先查高度/饱和/scale；若 raw 对而
+>   EKF sum 小 → 做 Phase 2（消费所有新帧/时间对齐）。之后再决定 6 状态速度 EKF。
+>
 > **2026-12-31 晚：开源融合调研 + 高度问题（先读这个，见 [Docs/OpenSourceFusion.md](Docs/OpenSourceFusion.md)）**：
 > - ArduPilot Rover：轮式编码器 `EK3_SRC1_VELXY=7`、光流 `=5`，都是**速度观测**；位置由速度积分；
 >   另有 `EK3_FLOW_DELAY`、`FLOW_FXSCALER/FYSCALER`、`FLOW_HGT_OVR`、innovation gate。

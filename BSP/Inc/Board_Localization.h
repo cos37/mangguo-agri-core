@@ -45,6 +45,15 @@ typedef struct
     uint8_t flow_used;
     uint8_t flow_age_ms;
     uint32_t flow_frames;
+    // 光流消费诊断（EKF 启动/复位以来；不管 BOARD_FLOW_FUSION 开关都会累加）：
+    // flow_proc_frames=EKF 任务实际读到的 valid 帧数（取最新帧）；flow_skipped_frames=
+    // 两次读取之间被跳过的 valid 帧（>1 帧/拍，用于判断丢帧导致的累计偏小）；
+    // flow_proc_time_us=这些帧的积分时间；flow_sum_fwd_m/left_m=EKF 计算的体坐标累计位移。
+    uint32_t flow_proc_frames;
+    uint32_t flow_skipped_frames;
+    uint32_t flow_proc_time_us;
+    float flow_sum_fwd_m;
+    float flow_sum_left_m;
 } Board_Localization_Snapshot_t;
 
 void Board_Localization_Init(void);
