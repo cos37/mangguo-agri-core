@@ -82,8 +82,8 @@
 #define BOARD_WHEEL_RADIUS_M    (0.5f * BOARD_WHEEL_DIAMETER_M)
 #define BOARD_GEAR_RATIO        5.18f      // 电机:轮 = 5.18:1
 // 2027-01-01：0.91 来自快加速轮滑时的 0.94/0.96m 反算；缓启动后打滑减少，0.91 会继续让车多走
-// （1.18m 那次）。先恢复 1.0 用 extrap 版测 raw/actual，再按实测重标；控制目标仍 1m。
-#define BOARD_ODOM_SCALE        1.0f
+// （1.18m 那次）。先恢复 1.0 用 extrap 版实测实际 1.04m（EKF 0.998m），按 actual/EKF 重标为 1.04。
+#define BOARD_ODOM_SCALE        1.04f
 #define BOARD_ENCODER_COUNTS_PER_REV 65536.0f // Emm42 实时位置：65536/电机圈
 // 方向标定：若单轮正转方向相反，把对应 sign 改 -1；HWT101 装反同理。
 // 2026-12-27 实车测试：右侧两轮（FR=ID2、RR=ID3）电机正转方向与左侧相反，

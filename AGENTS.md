@@ -87,6 +87,22 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **yaw PID 调参完成（2027-01-01 22:1x）**：COM8 接通后做 30° step 扫参（每次 MCU reset 清 TEC，
+>   再 `ekf start` + `control mode pd`）：
+>   - 原默认 kp8/kd2.5/slew0.20/lpf0.50/db1.0/0.08：`omega` ±890~1000 持续极限环，`cmdw` 反复
+>     打满 ±1000；这是之前 TARGET 拖到 10.5s 的根因。
+>   - 扫描 A~J：slew 0.10 以上或 kp≥6/kd≥3.5 会重新振荡；kp4/kd2.5/slew0.08/lpf0.20 稳定但慢，
+>     30° 约 2.9s 到 0；**最终选 I：kp5.0/kd3.0/ki0/slew0.08/lpf0.20/db1.5°/0.10**，
+>     30° step 约 2.3s 到 0~1°、无过冲、max|omega|≈400~570mrad/s、无极限环。
+>   - 200mm 平移验证（I）：`TARGET 2.192s`、final error 5~7mm、lat3mm、max|eyaw|0°、
+>     max|omega|122mrad/s、TEC70；比原 10.5s 好很多。
+>   - 已把 I 固化进 `BOARD_CONTROL_PD_*` 默认宏，`yaw reset` 也回到 I；`BOARD_ODOM_SCALE`
+>     1.0→**1.04**（按 1.04m 实际/EKF 0.998 反算）；编译烧录 `text 160096/data 41492/bss 66312`。
+>   - **TEC 注意**：本轮 yaw-only 短测 CAN1 TEC 升到 70~150（CAN2 0~8），未 bus-off；每次测前
+>     MCU reset 清 TEC 后从 0 开始。可能仍是 CAN1/ID3 方向问题，后续 1m 跑要盯 `can`。
+>   - 验证时做过 200mm 平移和多次 30° 原地转，**车现在不在原 1m 终点线上、朝向也变了**，
+>     需用户重新摆正/放回起点后再跑 1m。当前已 reset：EKF off、control IDLE、TEC0。
+>
 > - **yaw 连续调参模式（2027-01-01 22:0x）**：用户反馈 `yaw hold 0` 转一段就停；原因：
 >   ① `StartYaw` 原 `auto_stop=1`，到目标会 TARGET 停；② yaw-only 仍走 25°/500ms 大误差保护，
 >   143°→0° 会在 500ms 被 `REASON_YAW` 停；③ 缺轮 500ms 也会 `REASON_EKF` 停。

@@ -68,8 +68,10 @@
 #define BOARD_CONTROL_CMD_DECEL_MPS2 4.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
-#define BOARD_CONTROL_PD_KP_YAW   8.00f
-#define BOARD_CONTROL_PD_KD_YAW   2.50f
+// 2027-01-01 yaw 阶跃调参最终值（30° step）：kp5/kd3.0/slew0.08/lpf0.20/db1.5°+0.10；
+// 稳定无过冲，30° 约 2.3s 到 0°，max|omega|≈400mrad/s；200mm 平移 TARGET 2.192s/lat3mm。
+#define BOARD_CONTROL_PD_KP_YAW   5.00f
+#define BOARD_CONTROL_PD_KD_YAW   3.00f
 #define BOARD_CONTROL_PD_MAX_OMEGA 1.00f
 // PD 死区/滤波/指令斜率（之前只有到位判定 8mm/2°/30mm/s，控制器本身没有死区，
 // 到点后仍按 10*e-2*w 打满，形成 yaw 速率极限环）：位置 6mm、yaw 2°、omega 0.20rad/s；
@@ -81,10 +83,11 @@
 #define BOARD_CONTROL_PD_LAT_DEADBAND_ZONE_M 0.10f
 // 2027-01-01：yaw 死区 0.5°/0.05rad/s 在 80Hz 到点处仍会来回修，放宽到 1.0°/0.08rad/s；
 // TARGET 判据仍是 2°/30mm/s，死区不会影响到位判定。
-#define BOARD_CONTROL_PD_DEADBAND_DEG 1.0f
-#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.08f
-#define BOARD_CONTROL_PD_OMEGA_LPF 0.50f
-#define BOARD_CONTROL_PD_OMEGA_SLEW 0.20f
+#define BOARD_CONTROL_PD_DEADBAND_DEG 1.5f
+#define BOARD_CONTROL_PD_DEADBAND_OMEGA 0.10f
+#define BOARD_CONTROL_PD_OMEGA_LPF 0.20f
+// 0.08/拍（80Hz 级 12ms，约 6.7rad/s²）；0.10 以上会重新进入 ±600~1000 极限环。
+#define BOARD_CONTROL_PD_OMEGA_SLEW 0.08f
 // 控制器输出死区（LQR/PD 共用）：位置到点附近仍有 EKF 速度噪声/微小误差时，
 // 不再让 vx/vy 或 omega 抖轮；yaw 死区同 PD：2°且 |omega|<0.2rad/s。
 // 注意：位置 P=0.8 时 18mm 误差只有 14mm/s；若输出死区设 15mm/s 会把最后 18mm 全部吃掉，
