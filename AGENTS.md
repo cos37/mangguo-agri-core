@@ -87,6 +87,16 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD/LQR A/B（2027-01-01 17:3x）B=LQR+FF**：未 TARGET，active 13.46s 手动 stop；sway
+>   `max|lat|=23mm, max|eyaw|=4°, max|omega|=1253mrad/s`（横向峰值比 PD 小、角速度更大）；
+>   max curr=730/788/815/962mA；CAN1 TEC=51、missed=602；target 998,49，EKF 998,48，odom 991,128
+>   （yaw EKF 5° / odom 10.8°）；位置 0/0 但 yaw/omega 不收敛。结论：LQR 横向略好但 TARGET 失败/角速度更差，
+>   暂保留 PD+FF 默认；B 后已 reset，TEC0、默认 PD。
+>
+> - **PD/LQR A/B（22:3x）A=PD+FF**：`TARGET` 2.818s；sway `max|lat|=41mm, max|eyaw|=4°, max|omega|=988mrad/s`；
+>   max curr=720/761/765/1057mA；TEC0；EKF missed=128；target 995,-91，EKF 998,-89，odom 989,-160
+>   （odom yaw -17° vs EKF -5°，odom 位置约 1.00m）；B=LQR 待车放回起点/清场。
+>
 > - **PD/LQR A/B 准备（22:2x）**：实际 100.3cm 正常但有左右摆；LQR 可能改善 yaw/速度耦合型摆动，不保证根治机械侧滑。
 >   已加 `sway: max|lat|/max|eyaw|/max|omega|` 峰值指标；LQR 位置模式复用同一梯形速度前馈（`rem<100mm` 收），
 >   `control mode lqr|pd` 可切换；flow 暂关；已烧录。待车放回起点、清场后做 A/B。
