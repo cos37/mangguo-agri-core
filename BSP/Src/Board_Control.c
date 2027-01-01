@@ -689,16 +689,15 @@ static void Board_Control_Task(void *arg)
                     lqr_ff_y = v_ff * (e_by / rem);
                 }
             }
-            // LQR 也用与 PD 相同的 omega 一阶低通，减少高速 yaw 抖动。
-            s_omega_filt += BOARD_CONTROL_PD_OMEGA_LPF *
-                            (loc.omega - s_omega_filt);
+            // LQR v4：不用 omega LPF（v3 的 LPF 相位滞后导致 yaw 峰值 21°），
+            // 只保留输出 slew 和死区；反馈用原始 loc.omega。
             if (mecanum_lqr_step(&s_lqr,
                                  (cmd.mode == BOARD_CONTROL_MODE_VELOCITY)
                                      ? MECANUM_LQR_MODE_VELOCITY
                                      : MECANUM_LQR_MODE_POSITION,
                                  cmd.x_ref, cmd.y_ref, cmd.yaw_ref,
                                  lqr_ff_x, lqr_ff_y,
-                                 &pose, loc.vx, loc.vy, s_omega_filt,
+                                 &pose, loc.vx, loc.vy, loc.omega,
                                  &vx_cmd, &vy_cmd, &omega_cmd) != 0)
             {
                 Board_Control_Abort(BOARD_CONTROL_REASON_LQR);
