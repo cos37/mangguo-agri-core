@@ -92,6 +92,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   loop=12ms/max=12ms；比原 10.466s 大幅改善。EKF 0.998m vs odom 0.987m；实际距离待用户测量
 >   （scale=1.04，若实际≈1.00m 则 scale 定稿）。当前 control IDLE、EKF 仍开、车在 1m 目标处。
 >
+> - **回程 +8cm 诊断（2027-01-01 22:4x）**：用户测得往返后离出发点约 **+8cm**。查日志发现：
+>   去程结束 `gyro yaw=-103.1°`，回程开始 `gyro yaw=-93.7°`（差 **9.4°**）；且回程前
+>   `ekf stop` 后又 `ekf start`，EKF 位置归零、yaw 重新对齐当时陀螺。回程不是沿原路，
+>   而是偏 9.4° 的斜线，**8cm 含测试流程/航向偏差，不能全算成 odom 积累**。
+>   下一步：同一 EKF 帧不 stop/reset，`control move 1000 0` → TARGET → 直接
+>   `control move -1000 0` → TARGET，测终点到起点距离并单独量回程实际距离；若仍偏差，
+>   再查反向轮滑/反向 odom scale。当前 scale=1.04 先不动（前进实际 99cm）。
+>
 > - **1m 回程 yaw I 复测（2027-01-01 22:3x）**：从 1m 目标 `control move -1000 0 30000`；
 >   `TARGET` **3.119s**，final error 0/5mm，`sway lat30mm/eyaw2°/omega709`，TEC0，missed=1，
 >   loop12/max12；EKF 0.998m / odom 0.987m。去程 2.994s/回程 3.119s，两向均 TARGET、无 yaw
