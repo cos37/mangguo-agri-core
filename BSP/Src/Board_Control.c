@@ -49,11 +49,12 @@
 //   e_yaw 的微分即 -omega_actual，因此这里是 PD + 0 前馈；若以后有 yaw 角速度前馈再叠加。
 // 增益刻意保守：先保证不震荡，再谈 0.5m/s 的快速性。
 #define BOARD_CONTROL_PD_KP_POS   0.80f
-#define BOARD_CONTROL_PD_KD_VEL   0.20f
+// 2027-01-01 刹车调参：增大速度阻尼（0.2→0.35）并单独给减速曲线 1.0m/s²。
+#define BOARD_CONTROL_PD_KD_VEL   0.35f
 #define BOARD_CONTROL_PD_KV       0.80f
-// 2026-12-31 1m/s 测试：位置模式加梯形速度前馈（v_ff=sqrt(2*a*rem)，限 max_vx），
-// 否则 P=0.8 在 1m 距离上最大只能到约 0.8m/s。
+// 位置模式梯形速度前馈：减速段独立加速度，避免“刹不住”。
 #define BOARD_CONTROL_PD_FF_ACCEL_MPS2 0.80f
+#define BOARD_CONTROL_PD_FF_DECEL_MPS2 1.00f
 // 首测 kp=2.0/kd=0.35/max=0.8 在 0.5m/s 下追不上 yaw 扰动（1×300 中 yaw 4°→56°，被 25° 保护停车）；
 // 这里按 LQR yaw 行的同量级放大到 kp=10/kd=2，先保证能压住航向；位置环仍保持软增益。
 #define BOARD_CONTROL_PD_KP_YAW   8.00f
@@ -608,13 +609,12 @@ static void Board_Control_Task(void *arg)
                 if (fabsf(e_by) < BOARD_CONTROL_PD_DEADBAND_M) { e_by = 0.0f; }
                 if ((rem > BOARD_CONTROL_PD_DEADBAND_M) && (rem > 0.0f))
                 {
-                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_ACCEL_MPS2 * rem);
+                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_DECEL_MPS2 * rem);
                     if (v_ff > s_lqr.max_vx) { v_ff = s_lqr.max_vx; }
-                    // 2026-12-31：距目标 <100mm 线性收掉前馈，否则近目标仍有 0.1~0.3m/s，
-                    // 速度永远大于 ARRIVE 的 30mm/s，无法进入 TARGET 稳定判定。
-                    if (rem < 0.10f)
+                    // 2027-01-01：收尾区 100→200mm，让 1m/s 末段更早开始收力。
+                    if (rem < 0.20f)
                     {
-                        v_ff *= rem / 0.10f;
+                        v_ff *= rem / 0.20f;
                     }
                     ff_x = v_ff * (e_bx / rem);
                     ff_y = v_ff * (e_by / rem);
@@ -680,9 +680,9 @@ static void Board_Control_Task(void *arg)
                 lqr_ff_y = 0.0f;
                 if ((rem > BOARD_CONTROL_PD_DEADBAND_M) && (rem > 0.0f))
                 {
-                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_ACCEL_MPS2 * rem);
+                    float v_ff = sqrtf(2.0f * BOARD_CONTROL_PD_FF_DECEL_MPS2 * rem);
                     if (v_ff > s_lqr.max_vx) { v_ff = s_lqr.max_vx; }
-                    if (rem < 0.10f) { v_ff *= rem / 0.10f; }
+                    if (rem < 0.20f) { v_ff *= rem / 0.20f; }
                     lqr_ff_x = v_ff * (e_bx / rem);
                     lqr_ff_y = v_ff * (e_by / rem);
                 }
