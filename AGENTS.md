@@ -87,6 +87,10 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD 后退 1m 验证（2027-01-01 17:5x）**：`control move -1000 0`；`TARGET` 2.849s；final error -1/-3mm、
+>   eyaw -1°；sway `max|lat|=47mm, max|eyaw|=4°, max|omega|=1022mrad/s`；max curr=592/939/645/786mA；
+>   CAN TEC0、missed=132；EKF 0.032,-0.996（0.997m）/ odom -0.069,-0.998（1.000m）；实际距离待量。
+>
 > - **PD 刹车调参首测（2027-01-01 17:4x）**：D 0.20→0.35、减速段 `a=1.0`、前馈收尾 100→200mm；
 >   `TARGET` 2.287s；final error 3/-2mm、eyaw -1°；sway `max|lat|=38mm, max|eyaw|=5°, max|omega|=993`；
 >   max curr=688/887/680/731mA；CAN1 TEC=93、missed=103；EKF/odom≈1.001m；sway 基本没变，
