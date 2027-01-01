@@ -18,9 +18,9 @@
 #define BOARD_CONTROL_TASK_PRIO    5U
 // 先做 0.5m/s 的 5×1m 精度测试：50Hz 控制/EKF + 50Hz 全同步 + 四轮全应答 + 异步 EKF 查询。
 // 100Hz 全同步已用不动车 hold 验证 EKF 不再 abort，但 TEC 会升到 141，等精度测试后再升级。
-// 2027-01-01 80Hz 级试验：12ms≈83Hz，EKF 同步 12ms；执行器仍 50Hz sync
-// （时间累计每 ≥20ms 发一次同步速度），减少 0x36 位置回报窗口压力并观察 yaw。
-#define BOARD_CONTROL_PERIOD_MS    12U
+// 2027-01-01 70Hz 级试验：14ms≈71.4Hz，EKF 同步 14ms；执行器仍 50Hz sync
+// （时间累计每 ≥20ms 发一次同步速度），给 0x36 位置回报 14ms 窗口，看 RL fresh。
+#define BOARD_CONTROL_PERIOD_MS    14U
 // 用户实测 10 的加速延迟过大；按 Emm42 语义 acc=0 不做加减速曲线，速度指令直接生效。
 #define BOARD_CONTROL_ACC          0U
 // ACC=0 时电机不做曲线；在控制层做快速轮速斜坡（0.5m/s 约 80~100ms 到位），
