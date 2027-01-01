@@ -52,10 +52,10 @@
 // 2027-01-01 刹车调参：增大速度阻尼（0.2→0.35）并单独给减速曲线 1.0m/s²。
 #define BOARD_CONTROL_PD_KD_VEL   0.35f
 #define BOARD_CONTROL_PD_KV       0.80f
-// 2027-01-01 回退 RM 风格：yaw 用 PD（不 LQR）。横向 PI 首测（KI=0.7、无 vy D）横向 63mm，
-// 差于 PD 的 38mm；先恢复 PD（KI=0、vy D=0.35），PID 作为下一组候选。
+// 2027-01-01 横向 PID 首测（KI=0.30、vy D=0.35）：lat55mm，仍差于 PD 的 38mm；PID 不保留。
+// 已恢复 PD：KI=0、vy D=0.35。横向 I 项在 1m/s 动态摆动下收益为负。
 #define BOARD_CONTROL_PD_KI_LAT   0.00f
-#define BOARD_CONTROL_PD_LAT_I_LIMIT 0.080f
+#define BOARD_CONTROL_PD_LAT_I_LIMIT 0.040f
 #define BOARD_CONTROL_PD_KD_VEL_LAT 0.35f
 // 位置模式梯形速度前馈：减速段独立加速度，避免“刹不住”。
 #define BOARD_CONTROL_PD_FF_ACCEL_MPS2 0.80f
