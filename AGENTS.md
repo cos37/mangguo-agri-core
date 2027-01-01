@@ -87,6 +87,13 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **反向 95cm + 反向 odom scale（2027-01-02 00:1x）**：用户实测反向 1m 只走 **95cm**（EKF/odom
+>   认为 1.00m）→ 倒车 odom 多计约 5%。已在 `Board_Config.h` 加 `BOARD_ODOM_SCALE_REV=0.99f`，
+>   `Board_Localization` 仅在 `body_vx < -0.02m/s` 时把四轮 odom 增量再乘
+>   `0.99/1.04`（前进仍 1.04）；构建 `text 161064/data 41492/bss 66312` 已烧录。
+>   待把车放回起点后复测 5×1，看 +41cm 是否按 5×5cm≈25cm 缩回；若仍有剩余偏差，
+>   再按每趟 EKF/odom/实际对比定位累积项（目标漂移/横向）。
+>
 > - **反向单测 1m（2027-01-02 00:0x）**：从起点只发 `control move -1000 0 30000`；
 >   `TARGET` 3.992s，final error 5/-1mm，`sway lat24mm/eyaw1°/omega339`，TEC0，fresh0F；
 >   EKF `-0.966,-0.276 yaw17.39°` vs odom `-0.949,-0.330 yaw17.97°`（**单次倒车两者基本一致**，
