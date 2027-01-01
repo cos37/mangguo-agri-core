@@ -137,7 +137,9 @@ typedef struct
     float db_omega;  // omega 死区（rad/s）
 } Board_Control_YawPid_t;
 
-// 只做原地 yaw：位置参考锁定当前值，yaw_ref 为绝对目标（rad）；到达/超时自动停。
+// 只做原地 yaw：位置参考锁定当前值，yaw_ref 为绝对目标（rad）。
+// 2027-01-01 调参语义：持续闭环，到目标不自动停（auto_stop=0）；timeout_ms=0 表示无限，
+// 直到 yaw stop / control stop；yaw-only 跳过 25°/500ms 大误差保护和 500ms 缺轮 EKF 保护。
 int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms);
 int Board_Control_SetYawPid(float kp, float kd, float ki);
 int Board_Control_SetYawDynamics(float slew, float lpf);

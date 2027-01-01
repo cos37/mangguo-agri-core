@@ -87,6 +87,14 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **yaw 连续调参模式（2027-01-01 22:0x）**：用户反馈 `yaw hold 0` 转一段就停；原因：
+>   ① `StartYaw` 原 `auto_stop=1`，到目标会 TARGET 停；② yaw-only 仍走 25°/500ms 大误差保护，
+>   143°→0° 会在 500ms 被 `REASON_YAW` 停；③ 缺轮 500ms 也会 `REASON_EKF` 停。
+>   已改：`yaw hold`/`yaw step` 持续闭环（auto_stop=0，不自动 TARGET，默认 timeout=0 无限，
+>   `yaw stop` 才停）；`yaw_only` 跳过 yaw 大误差保护和缺轮 EKF 保护（yaw 仍用 HWT101；
+>   位置可能漂移）；`yaw hold 0` = 转到绝对 0° 后持续保持；`yaw hold` 无参数 = 保持当前 yaw。
+>   已编译烧录（text 160064/data 41492/bss 66312），待用户重试。
+>
 > - **yaw 环独立调参命令（2027-01-01 22:0x）**：新增顶层 shell `yaw`：
 >   `yaw status | pid <kp> <kd> [ki] | dyn <slew> <lpf> | db <deg> <omega> | hold [deg] [ms] | step <delta> [ms] | stop | reset`。
 >   运行期 kp/kd/ki/slew/lpf/db；`yaw hold` 绝对目标、`yaw step` 相对当前；`StartYaw` 只锁当前 xy 原地转 yaw，

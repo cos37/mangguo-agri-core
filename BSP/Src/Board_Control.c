@@ -95,6 +95,7 @@ typedef struct
 {
     Board_Control_Mode_t mode;
     uint8_t auto_stop;
+    uint8_t yaw_only;           // 1 = 原地 yaw 调参：跳过 yaw 大误差保护/缺轮 EKF 保护，不自动 TARGET
     float x_ref;
     float y_ref;
     float yaw_ref;
@@ -183,7 +184,8 @@ uint32_t Board_Control_GetTrace(Board_Control_Trace_t *out, uint32_t capacity)
 
 // 记录做决定时的同一份快照。起步/停车后预检要求本拍齐全，运行中才计连续缺轮时间。
 static uint8_t Board_Control_CheckLoc(Board_Control_Check_t stage,
-                                     Board_Localization_Snapshot_t *loc)
+                                     Board_Localization_Snapshot_t *loc,
+                                     uint8_t allow_wheel_lost)
 {
     Board_Control_Trace_t row = {0};
     row.stage = (uint8_t)stage;
@@ -225,6 +227,11 @@ static uint8_t Board_Control_CheckLoc(Board_Control_Check_t stage,
         }
         row.lost_ms = row.tick_ms - s_wheel_lost_since;
         row.rejected = (row.lost_ms >= BOARD_CONTROL_WHEEL_LOST_ABORT_MS) ? 1U : 0U;
+        // yaw-only 调参时 yaw 由 HWT101 陀螺闭环，缺轮不应中断调参；位置可能漂移，由用户负责回中。
+        if (allow_wheel_lost != 0U)
+        {
+            row.rejected = 0U;
+        }
     }
 
     Board_Control_Lock();
@@ -273,7 +280,7 @@ static int Board_Control_Preflight(void)
     Board_Localization_Snapshot_t loc;
     float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_PREFLIGHT, &loc) == 0U)
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_PREFLIGHT, &loc, 0U) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -297,7 +304,7 @@ static int Board_Control_Preflight(void)
 static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
                                float y_ref, float yaw_ref, float vx_ff,
                                float vy_ff, uint32_t timeout_ms,
-                               uint8_t auto_stop)
+                               uint8_t auto_stop, uint8_t yaw_only)
 {
     int rc;
 
@@ -321,6 +328,7 @@ static int Board_Control_Begin(Board_Control_Mode_t mode, float x_ref,
     Board_Control_Lock();
     s_cmd.mode = mode;
     s_cmd.auto_stop = auto_stop;
+    s_cmd.yaw_only = yaw_only;
     s_cmd.x_ref = x_ref;
     s_cmd.y_ref = y_ref;
     s_cmd.yaw_ref = yaw_ref;
@@ -427,7 +435,7 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     {
         return BOARD_CONTROL_ERR_ARG;
     }
-    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc, 0U) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
@@ -437,7 +445,7 @@ int Board_Control_StartMove(float dx_m, float dy_m, uint32_t timeout_ms)
     x_ref = loc.x + c * dx_m - s * dy_m;
     y_ref = loc.y + s * dx_m + c * dy_m;
     return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, x_ref, y_ref,
-                               loc.yaw, 0.0f, 0.0f, timeout_ms, 1U);
+                               loc.yaw, 0.0f, 0.0f, timeout_ms, 1U, 0U);
 }
 
 int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
@@ -451,41 +459,43 @@ int Board_Control_StartVelocity(float vx_mps, float vy_mps, uint32_t timeout_ms)
     {
         return BOARD_CONTROL_ERR_ARG;
     }
-    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc, 0U) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
     return Board_Control_Begin(BOARD_CONTROL_MODE_VELOCITY, loc.x, loc.y,
-                               loc.yaw, vx_mps, vy_mps, timeout_ms, 0U);
+                               loc.yaw, vx_mps, vy_mps, timeout_ms, 0U, 0U);
 }
 
 int Board_Control_Hold(uint32_t timeout_ms)
 {
     Board_Localization_Snapshot_t loc;
 
-    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc, 0U) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
     return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, loc.x, loc.y,
-                               loc.yaw, 0.0f, 0.0f, timeout_ms, 0U);
+                               loc.yaw, 0.0f, 0.0f, timeout_ms, 0U, 0U);
 }
 
 int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms)
 {
     Board_Localization_Snapshot_t loc;
 
-    if (!isfinite(yaw_ref) || (timeout_ms < 100U))
+    // timeout_ms=0 表示一直保持（直到 control/yaw stop）；否则至少 100ms。
+    if (!isfinite(yaw_ref) || ((timeout_ms != 0U) && (timeout_ms < 100U)))
     {
         return BOARD_CONTROL_ERR_ARG;
     }
-    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc) == 0U)
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc, 0U) == 0U)
     {
         return BOARD_CONTROL_ERR_EKF;
     }
+    // yaw 调参：auto_stop=0（到目标不 TARGET 停，持续闭环），yaw_only=1。
     return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, loc.x, loc.y,
                                Board_Control_Wrap(yaw_ref), 0.0f, 0.0f,
-                               timeout_ms, 1U);
+                               timeout_ms, 0U, 1U);
 }
 
 int Board_Control_SetYawPid(float kp, float kd, float ki)
@@ -675,11 +685,12 @@ static void Board_Control_Task(void *arg)
             continue;
         }
 
-        if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_RUN, &loc) == 0U)
+        if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_RUN, &loc, cmd.yaw_only) == 0U)
         {
             Board_Control_Abort(BOARD_CONTROL_REASON_EKF);
             continue;
         }
+        if (cmd.yaw_only == 0U)
         {
             const float yaw_err_now = Board_Control_Wrap(cmd.yaw_ref - loc.yaw);
             if (fabsf(yaw_err_now) >
@@ -700,6 +711,11 @@ static void Board_Control_Task(void *arg)
             {
                 s_yaw_bad_since = 0U;
             }
+        }
+        else
+        {
+            // 原地 yaw 调参允许大角度起步（例如 143° -> 0°），不被 25°/500ms 保护打断。
+            s_yaw_bad_since = 0U;
         }
 
         pose.x = loc.x;

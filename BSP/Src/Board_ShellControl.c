@@ -512,6 +512,7 @@ static void ShellYaw_Print(Shell *shell)
     shellPrint(shell,
                "yaw: status | pid <kp> <kd> [ki] | dyn <slew> <lpf> | db <deg> <omega> | "
                "hold [deg] [ms] | step <delta_deg> [ms] | stop | reset\r\n");
+    shellPrint(shell, "yaw: hold/step 持续闭环不自动停；ms=0 无限（默认），yaw stop 停止\r\n");
 }
 
 static int Shell_CmdYaw(int argc, char **argv)
@@ -600,7 +601,7 @@ static int Shell_CmdYaw(int argc, char **argv)
     {
         Board_Localization_Snapshot_t loc;
         float target;
-        long timeout = 10000;
+        long timeout = 0;
 
         if (Board_Localization_GetSnapshot(&loc) == 0U)
         {
@@ -610,7 +611,7 @@ static int Shell_CmdYaw(int argc, char **argv)
         target = loc.yaw;
         if ((argc >= 3) && (ShellYaw_ParseFloat(argv[2], &target) != 0))
         {
-            shellPrint(shell, "usage: yaw hold [target_deg] [timeout_ms]\r\n");
+            shellPrint(shell, "usage: yaw hold [target_deg] [timeout_ms; 0=infinite]\r\n");
             return -1;
         }
         if ((argc >= 4) && (ShellControl_ParseLong(argv[3], &timeout) != 0))
@@ -618,9 +619,10 @@ static int Shell_CmdYaw(int argc, char **argv)
             shellPrint(shell, "yaw hold: bad timeout\r\n");
             return -1;
         }
-        if ((timeout < 100) || (timeout > 60000))
+        if ((timeout < 0) || ((timeout != 0) && (timeout < 100)) ||
+            (timeout > 60000))
         {
-            shellPrint(shell, "yaw hold: ms 100..60000\r\n");
+            shellPrint(shell, "yaw hold: ms 0(infinite) or 100..60000\r\n");
             return -1;
         }
         if (Board_Control_StartYaw(target * (float)(3.14159265358979323846 / 180.0),
@@ -629,8 +631,16 @@ static int Shell_CmdYaw(int argc, char **argv)
             shellPrint(shell, "yaw hold: start failed (EKF/bus?)\r\n");
             return -1;
         }
-        shellPrint(shell, "yaw: HOLD started target=%ld/10deg timeout=%ldms\r\n",
-                   (long)lroundf(target * 10.0f), timeout);
+        if (timeout == 0)
+        {
+            shellPrint(shell, "yaw: HOLD started target=%ld/10deg timeout=0(infinite); stop with 'yaw stop'\r\n",
+                       (long)lroundf(target * 10.0f));
+        }
+        else
+        {
+            shellPrint(shell, "yaw: HOLD started target=%ld/10deg timeout=%ldms\r\n",
+                       (long)lroundf(target * 10.0f), timeout);
+        }
         return 0;
     }
     if (strcmp(verb, "step") == 0)
@@ -638,11 +648,11 @@ static int Shell_CmdYaw(int argc, char **argv)
         Board_Localization_Snapshot_t loc;
         float delta;
         float target;
-        long timeout = 10000;
+        long timeout = 0;
 
         if ((argc < 3) || (ShellYaw_ParseFloat(argv[2], &delta) != 0))
         {
-            shellPrint(shell, "usage: yaw step <delta_deg> [timeout_ms]\r\n");
+            shellPrint(shell, "usage: yaw step <delta_deg> [timeout_ms; 0=infinite]\r\n");
             return -1;
         }
         if ((argc >= 4) && (ShellControl_ParseLong(argv[3], &timeout) != 0))
@@ -650,9 +660,10 @@ static int Shell_CmdYaw(int argc, char **argv)
             shellPrint(shell, "yaw step: bad timeout\r\n");
             return -1;
         }
-        if ((timeout < 100) || (timeout > 60000) || (fabsf(delta) > 180.0f))
+        if ((timeout < 0) || ((timeout != 0) && (timeout < 100)) ||
+            (timeout > 60000) || (fabsf(delta) > 180.0f))
         {
-            shellPrint(shell, "yaw step: |delta|<=180deg, ms 100..60000\r\n");
+            shellPrint(shell, "yaw step: |delta|<=180deg, ms 0(infinite) or 100..60000\r\n");
             return -1;
         }
         if (Board_Localization_GetSnapshot(&loc) == 0U)
@@ -666,10 +677,19 @@ static int Shell_CmdYaw(int argc, char **argv)
             shellPrint(shell, "yaw step: start failed (EKF/bus?)\r\n");
             return -1;
         }
-        shellPrint(shell, "yaw: STEP started delta=%ld/10deg target=%ld/10deg timeout=%ldms\r\n",
-                   (long)lroundf(delta * 10.0f),
-                   (long)lroundf(target * (float)(1800.0 / 3.14159265358979323846)),
-                   timeout);
+        if (timeout == 0)
+        {
+            shellPrint(shell, "yaw: STEP started delta=%ld/10deg target=%ld/10deg timeout=0(infinite); stop with 'yaw stop'\r\n",
+                       (long)lroundf(delta * 10.0f),
+                       (long)lroundf(target * (float)(1800.0 / 3.14159265358979323846)));
+        }
+        else
+        {
+            shellPrint(shell, "yaw: STEP started delta=%ld/10deg target=%ld/10deg timeout=%ldms\r\n",
+                       (long)lroundf(delta * 10.0f),
+                       (long)lroundf(target * (float)(1800.0 / 3.14159265358979323846)),
+                       timeout);
+        }
         return 0;
     }
 
