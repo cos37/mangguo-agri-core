@@ -15,12 +15,14 @@
 // 心形最短段约 27mm（默认 800mm 宽），20mm 可保留这些短段不跳过。
 #define TEST_SHAPE_SWITCH_M   0.02f
 #define TEST_SHAPE_POLL_MS    10U
-// 心形速度曲线：用心形方程取参考点和斜率，速度幅值固定为设定值，位置误差只修正方向。
+// 心形速度曲线：用当前位置找心形上最近点/斜率，速度幅值固定为设定值。
 #define HEART_VEL_MAX_MPS     0.90f
 #define HEART_VEL_KP          2.0f   // 1/s，位置误差 -> 方向修正
-#define HEART_VEL_SETTLE_MS   500U   // 曲线走完后回到心尖的保持时间
 #define HEART_VEL_POLL_MS     10U
-#define HEART_VEL_ARC_SAMPLES 128U   // 心形弧长表（速度固定，按弧长推进参考点）
+#define HEART_VEL_ARC_SAMPLES 128U   // 心形采样表（位置+弧长），按当前位置找最近段
+#define HEART_VEL_SEARCH_BACK 4U     // 最近点搜索：上一采样点向后 4 点
+#define HEART_VEL_SEARCH_AHEAD 32U   // 最近点搜索：向前 32 点（~640mm @800mm 宽）
+#define HEART_VEL_DONE_DIST_M 0.02f  // 回到心尖 20mm 内且走到最后一段即完成
 
 static Board_ControlTest_Result_t s_result;
 static TaskHandle_t s_task;
@@ -34,6 +36,8 @@ static uint8_t s_legs_total = 4U;
 static float s_point_x[BOARD_SHAPE_MAX_POINTS];
 static float s_point_y[BOARD_SHAPE_MAX_POINTS];
 static float s_heart_arc[HEART_VEL_ARC_SAMPLES + 1U];
+static float s_heart_x[HEART_VEL_ARC_SAMPLES + 1U];
+static float s_heart_y[HEART_VEL_ARC_SAMPLES + 1U];
 
 static float Test_Wrap(float angle)
 {
@@ -341,69 +345,174 @@ static void Test_RunShapeContinuous(uint32_t start_ms, float origin_x,
 
 // 心形速度曲线：按弧长表以设定速度推进参考点，心形方程给出斜率/切线方向，
 // 当前实际位置误差只修正方向（速度幅值固定）；速度模式连续运行，最后 500ms 回心尖保持。
-static float Test_HeartTAtArc(float distance_m)
-{
-    uint8_t i;
-
-    if (distance_m <= 0.0f)
-    {
-        return 3.14159265f;
-    }
-    if (distance_m >= s_heart_arc[HEART_VEL_ARC_SAMPLES])
-    {
-        return 9.42477796f;
-    }
-    for (i = 1U; i <= HEART_VEL_ARC_SAMPLES; i++)
-    {
-        if (distance_m <= s_heart_arc[i])
-        {
-            float seg = s_heart_arc[i] - s_heart_arc[i - 1U];
-            float frac = (seg > 1e-9f)
-                             ? ((distance_m - s_heart_arc[i - 1U]) / seg)
-                             : 0.0f;
-
-            return 3.14159265f +
-                   (6.28318531f * ((float)(i - 1U) + frac)) /
-                       (float)HEART_VEL_ARC_SAMPLES;
-        }
-    }
-    return 9.42477796f;
-}
-
 static float Test_BuildHeartArc(float width_m)
 {
-    float prev_x = 0.0f;
-    float prev_y = 0.0f;
     uint8_t i;
+    float prev_x;
+    float prev_y;
 
     s_heart_arc[0] = 0.0f;
-    (void)Board_Shape_HeartAt(width_m, 3.14159265f, &prev_x, &prev_y, NULL, NULL);
+    (void)Board_Shape_HeartAt(width_m, 3.14159265f,
+                              &s_heart_x[0], &s_heart_y[0], NULL, NULL);
+    prev_x = s_heart_x[0];
+    prev_y = s_heart_y[0];
     for (i = 1U; i <= HEART_VEL_ARC_SAMPLES; i++)
     {
         float t = 3.14159265f + (6.28318531f * (float)i) /
                                      (float)HEART_VEL_ARC_SAMPLES;
-        float x;
-        float y;
 
-        (void)Board_Shape_HeartAt(width_m, t, &x, &y, NULL, NULL);
-        s_heart_arc[i] = s_heart_arc[i - 1U] + hypotf(x - prev_x, y - prev_y);
-        prev_x = x;
-        prev_y = y;
+        (void)Board_Shape_HeartAt(width_m, t,
+                                  &s_heart_x[i], &s_heart_y[i], NULL, NULL);
+        s_heart_arc[i] = s_heart_arc[i - 1U] +
+                         hypotf(s_heart_x[i] - prev_x, s_heart_y[i] - prev_y);
+        prev_x = s_heart_x[i];
+        prev_y = s_heart_y[i];
     }
     return s_heart_arc[HEART_VEL_ARC_SAMPLES];
 }
 
-// 心形速度曲线：心形方程给出参考点与切线斜率；速度幅值固定为设定值，当前实际位置
-// 的误差只用来修正方向（dir = tangent + Kp*error，归一化后再乘设定速度）。
+typedef struct
+{
+    uint8_t seg;
+    uint8_t next_i;
+    float u;
+    float ref_x;
+    float ref_y;
+    float tan_x;
+    float tan_y;
+    float dist;
+} Test_HeartNearest_t;
+
+// 用当前实际位置在心形采样表里找最近采样点/相邻线段，再用方程精确算参考点和切线斜率。
+static void Test_HeartNearest(float width_m, float px, float py, uint8_t prev_i,
+                              Test_HeartNearest_t *out)
+{
+    uint8_t start_i;
+    uint8_t end_i;
+    uint8_t best_i;
+    float best_d2 = 1.0e30f;
+    uint8_t i;
+    uint8_t segs[2];
+    uint8_t seg_count = 0U;
+    uint8_t best_seg = 0U;
+    float best_u = 0.0f;
+    float best_seg_d2 = 1.0e30f;
+    float ref_x;
+    float ref_y;
+    float dx;
+    float dy;
+    float len;
+
+    start_i = (prev_i > HEART_VEL_SEARCH_BACK)
+                  ? (uint8_t)(prev_i - HEART_VEL_SEARCH_BACK)
+                  : 0U;
+    end_i = (prev_i > (uint8_t)(HEART_VEL_ARC_SAMPLES - HEART_VEL_SEARCH_AHEAD))
+                ? (uint8_t)HEART_VEL_ARC_SAMPLES
+                : (uint8_t)(prev_i + HEART_VEL_SEARCH_AHEAD);
+    best_i = start_i;
+    for (i = start_i; i <= end_i; i++)
+    {
+        float ddx = s_heart_x[i] - px;
+        float ddy = s_heart_y[i] - py;
+        float d2 = ddx * ddx + ddy * ddy;
+
+        if (d2 < best_d2)
+        {
+            best_d2 = d2;
+            best_i = i;
+        }
+    }
+    if (best_i > 0U)
+    {
+        segs[seg_count++] = (uint8_t)(best_i - 1U);
+    }
+    if (best_i < HEART_VEL_ARC_SAMPLES)
+    {
+        segs[seg_count++] = best_i;
+    }
+    for (i = 0U; i < seg_count; i++)
+    {
+        uint8_t seg = segs[i];
+        float ax = s_heart_x[seg];
+        float ay = s_heart_y[seg];
+        float bx = s_heart_x[seg + 1U];
+        float by = s_heart_y[seg + 1U];
+        float vx = bx - ax;
+        float vy = by - ay;
+        float vv = vx * vx + vy * vy;
+        float u = 0.0f;
+        float qx;
+        float qy;
+        float ddx;
+        float ddy;
+        float d2;
+
+        if (vv > 1.0e-12f)
+        {
+            u = ((px - ax) * vx + (py - ay) * vy) / vv;
+            if (u < 0.0f)
+            {
+                u = 0.0f;
+            }
+            if (u > 1.0f)
+            {
+                u = 1.0f;
+            }
+        }
+        qx = ax + u * vx;
+        qy = ay + u * vy;
+        ddx = px - qx;
+        ddy = py - qy;
+        d2 = ddx * ddx + ddy * ddy;
+        if (d2 < best_seg_d2)
+        {
+            best_seg_d2 = d2;
+            best_seg = seg;
+            best_u = u;
+        }
+    }
+
+    {
+        float t = 3.14159265f +
+                  (6.28318531f * ((float)best_seg + best_u)) /
+                      (float)HEART_VEL_ARC_SAMPLES;
+
+        (void)Board_Shape_HeartAt(width_m, t, &ref_x, &ref_y, &dx, &dy);
+    }
+    len = hypotf(dx, dy);
+    if (len < 1.0e-4f)
+    {
+        // 心形尖点处导数趋 0，用当前段的弦方向给一个确定的前进方向。
+        dx = s_heart_x[best_seg + 1U] - s_heart_x[best_seg];
+        dy = s_heart_y[best_seg + 1U] - s_heart_y[best_seg];
+        len = hypotf(dx, dy);
+    }
+    if (len > 1.0e-6f)
+    {
+        dx /= len;
+        dy /= len;
+    }
+    out->seg = best_seg;
+    out->u = best_u;
+    out->next_i = (best_u > 0.5f) ? (uint8_t)(best_seg + 1U) : best_seg;
+    out->ref_x = ref_x;
+    out->ref_y = ref_y;
+    out->tan_x = dx;
+    out->tan_y = dy;
+    out->dist = hypotf(px - ref_x, py - ref_y);
+}
+
+// 心形速度曲线：每拍用**当前实际位置**找心形上最近线段/参数，按方程切线给方向；
+// 速度幅值固定为设定值，位置误差只修正方向；走到心形末端（回到心尖）即完成。
 static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
                                   float origin_y, float origin_yaw)
 {
     uint32_t run_start;
-    uint32_t nominal_ms;
-    uint32_t total_ms;
+    uint32_t deadline_ms;
     float speed = (float)s_result.speed_mm_s / 1000.0f;
     float total_len;
     float max_err = 0.0f;
+    uint8_t prev_i = 0U;
     float cur_x;
     float cur_y;
     float cur_yaw;
@@ -435,8 +544,11 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
         Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_USER);
         return;
     }
-    nominal_ms = (uint32_t)((total_len / speed) * 1000.0f);
-    total_ms = nominal_ms + HEART_VEL_SETTLE_MS;
+    deadline_ms = (uint32_t)((total_len / speed) * 2000.0f) + 10000U;
+    if (deadline_ms > 120000U)
+    {
+        deadline_ms = 120000U;
+    }
     run_start = HAL_GetTick();
     s_result.phase = BOARD_TEST_RUN;
 
@@ -444,24 +556,19 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
     {
         uint32_t now = HAL_GetTick();
         uint32_t elapsed_ms = now - run_start;
-        float elapsed_s = (float)elapsed_ms / 1000.0f;
-        float s_ref = speed * elapsed_s;
-        float t;
-        float local_x;
-        float local_y;
-        float dlocal_x;
-        float dlocal_y;
-        float ref_x;
-        float ref_y;
+        Test_HeartNearest_t near;
         float c0;
         float s0;
-        float c;
-        float s;
+        float lx;
+        float ly;
+        float ex;
+        float ey;
         float dir_x;
         float dir_y;
         float dir_norm;
-        float ex;
-        float ey;
+        float delta;
+        float c;
+        float s;
         float vx_body;
         float vy_body;
 
@@ -470,7 +577,7 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
             Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_USER);
             return;
         }
-        if (elapsed_ms > (total_ms + 1000U))
+        if (elapsed_ms > deadline_ms)
         {
             Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_TIMEOUT);
             return;
@@ -497,96 +604,13 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
 
         c0 = cosf(origin_yaw);
         s0 = sinf(origin_yaw);
-        ex = 0.0f;
-        ey = 0.0f;
-        dir_x = 0.0f;
-        dir_y = 0.0f;
-        if (s_ref < total_len)
-        {
-            t = Test_HeartTAtArc(s_ref);
-            (void)Board_Shape_HeartAt(s_result.size_a_m, t, &local_x, &local_y,
-                                      &dlocal_x, &dlocal_y);
-            ref_x = origin_x + c0 * local_x - s0 * local_y;
-            ref_y = origin_y + s0 * local_x + c0 * local_y;
-            ex = ref_x - cur_x;
-            ey = ref_y - cur_y;
-            dir_x = c0 * dlocal_x - s0 * dlocal_y;
-            dir_y = s0 * dlocal_x + c0 * dlocal_y;
-            dir_norm = hypotf(dir_x, dir_y);
-            if (dir_norm < 1.0e-4f)
-            {
-                float t2 = t + 1.0e-3f;
-                float lx2;
-                float ly2;
+        lx = c0 * (cur_x - origin_x) + s0 * (cur_y - origin_y);
+        ly = -s0 * (cur_x - origin_x) + c0 * (cur_y - origin_y);
+        Test_HeartNearest(s_result.size_a_m, lx, ly, prev_i, &near);
+        prev_i = near.next_i;
 
-                if (t2 > 9.42477796f)
-                {
-                    t2 = 9.42477796f;
-                }
-                (void)Board_Shape_HeartAt(s_result.size_a_m, t2, &lx2, &ly2,
-                                          NULL, NULL);
-                dir_x = c0 * (lx2 - local_x) - s0 * (ly2 - local_y);
-                dir_y = s0 * (lx2 - local_x) + c0 * (ly2 - local_y);
-                dir_norm = hypotf(dir_x, dir_y);
-            }
-            if (dir_norm > 1.0e-6f)
-            {
-                dir_x /= dir_norm;
-                dir_y /= dir_norm;
-            }
-            dir_x += HEART_VEL_KP * ex;
-            dir_y += HEART_VEL_KP * ey;
-            dir_norm = hypotf(dir_x, dir_y);
-            if (dir_norm > 1.0e-6f)
-            {
-                dir_x /= dir_norm;
-                dir_y /= dir_norm;
-            }
-        }
-        else
-        {
-            t = 9.42477796f;
-            (void)Board_Shape_HeartAt(s_result.size_a_m, t, &local_x, &local_y,
-                                      NULL, NULL);
-            ref_x = origin_x + c0 * local_x - s0 * local_y;
-            ref_y = origin_y + s0 * local_x + c0 * local_y;
-            ex = ref_x - cur_x;
-            ey = ref_y - cur_y;
-            dir_x = ex;
-            dir_y = ey;
-            dir_norm = hypotf(dir_x, dir_y);
-            if (dir_norm > 1.0e-6f)
-            {
-                dir_x /= dir_norm;
-                dir_y /= dir_norm;
-            }
-        }
-        {
-            float err = hypotf(ex, ey);
-
-            if (err > max_err)
-            {
-                max_err = err;
-            }
-        }
-        c = cosf(cur_yaw);
-        s = sinf(cur_yaw);
-        vx_body = (c * dir_x + s * dir_y) * speed;
-        vy_body = (-s * dir_x + c * dir_y) * speed;
-        if (Board_Control_UpdateVelocity(vx_body, vy_body) != BOARD_CONTROL_OK)
-        {
-            if (Board_Control_GetStatus(&st) == 0U)
-            {
-                Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
-            }
-            else
-            {
-                Test_Fail(0U, 0U, (int8_t)st.reason);
-            }
-            return;
-        }
-
-        if (elapsed_ms >= total_ms)
+        if ((near.seg >= (uint8_t)(HEART_VEL_ARC_SAMPLES - 1U)) &&
+            (near.u >= 0.98f) && (near.dist < HEART_VEL_DONE_DIST_M))
         {
             if (Board_Control_GetStatus(&st) != 0U)
             {
@@ -597,6 +621,49 @@ static void Test_RunHeartVelocity(uint32_t start_ms, float origin_x,
             s_result.loops_done = 1U;
             s_result.phase = BOARD_TEST_CLOSURE;
             Board_Control_StopWithReason(BOARD_CONTROL_REASON_TARGET);
+            return;
+        }
+
+        ex = near.ref_x - lx;
+        ey = near.ref_y - ly;
+        dir_x = near.tan_x + HEART_VEL_KP * ex;
+        dir_y = near.tan_y + HEART_VEL_KP * ey;
+        dir_norm = hypotf(dir_x, dir_y);
+        if (dir_norm > 1.0e-6f)
+        {
+            dir_x /= dir_norm;
+            dir_y /= dir_norm;
+        }
+        else
+        {
+            dir_x = near.tan_x;
+            dir_y = near.tan_y;
+        }
+
+        delta = cur_yaw - origin_yaw;
+        c = cosf(delta);
+        s = sinf(delta);
+        vx_body = (c * dir_x + s * dir_y) * speed;
+        vy_body = (-s * dir_x + c * dir_y) * speed;
+
+        {
+            float err = hypotf(ex, ey);
+
+            if (err > max_err)
+            {
+                max_err = err;
+            }
+        }
+        if (Board_Control_UpdateVelocity(vx_body, vy_body) != BOARD_CONTROL_OK)
+        {
+            if (Board_Control_GetStatus(&st) == 0U)
+            {
+                Test_Fail(0U, 0U, (int8_t)BOARD_CONTROL_REASON_EKF);
+            }
+            else
+            {
+                Test_Fail(0U, 0U, (int8_t)st.reason);
+            }
             return;
         }
         vTaskDelay(pdMS_TO_TICKS(HEART_VEL_POLL_MS));

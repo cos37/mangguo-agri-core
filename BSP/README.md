@@ -257,9 +257,11 @@ edit> quit
 `control shape status` 查看，`control shape stop` 或 `control stop` 中止（多段测试不会在下一段自动重启）。
 
 心形速度曲线：`control shape heart_vel [width_mm] [speed_mm_s]`（默认 800/300）。用
-`x_std=16 sin^3 t`、`y_std=13cos t-5cos2t-2cos3t-cos4t` 方程、按 128 点弧长表以设定速度推进参考点；
-方程切线给方向，当前实际位置误差只修正方向，速度幅值固定为设定值；曲线走完后 500ms 回心尖并停车。
-控制层用 `Board_Control_UpdateVelocity()` 连续更新，不逐段 Stop/预检；总超时 120s。
+`x_std=16 sin^3 t`、`y_std=13cos t-5cos2t-2cos3t-cos4t` 方程和 128 点采样表；
+每拍用**当前实际位置**找最近采样点/相邻线段，得到参数 t 后用方程精确算参考点和切线斜率
+（尖点导数为 0 时用该段弦方向）。速度幅值固定为设定值，位置误差只修正方向；
+走到最后一段且回到心尖 20mm 内即停车。控制层用 `Board_Control_UpdateVelocity()` 连续更新，
+不逐段 Stop/预检；总超时 120s。
 
 示例：
 

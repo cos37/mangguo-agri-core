@@ -66,12 +66,26 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
-> **2027-01-01 22:2x：心形速度曲线 heart_vel（已编译并烧录，Verified OK）**：
+> **2027-01-01 22:5x：heart_vel 改为当前位置判向（已编译，未烧录）**：
+> - 用户反馈“还是得通过位置判断走的方向，心形还有待加强”；把 heart_vel 从时间/弧长推进参考点改为：
+>   - 每拍把**当前实际位置**变换到心形局部坐标，在 128 点心形采样表里找最近采样点 + 相邻线段投影，
+>     由最近段和 u 得到参数 t，再用心形方程算精确参考点和切线斜率（尖点导数为 0 时用该段弦方向）。
+>   - 速度幅值仍固定为 `speed_mm_s`；方向 = normalize(切线 + Kp·(参考-当前))；
+>     当前实际位置决定走哪一段/哪个斜率，不再由时间推进参考点。
+>   - 最近段 `u`/`next_i` 做前进步进；从 t=π 心尖出发，走到最后一段、u≥0.98 且离起点<20mm 即停车
+>     （不再用 500ms settle）；控制层仍 `Board_Control_UpdateVelocity`，10ms 轮询，总超时 120s。
+>     搜索窗口为上一采样点向后 4 点 / 向前 32 点；速度上限 0.9m/s，加速度限幅 0.5m/s² 未改。
+> - 构建 `text 169552 / data 41496 / bss 68232`（+位置表约 1KB），无 warning；
+>   主机 `Test/shape_path` PASS，heart_vel mock closure 1.5mm / maxerr 4.6mm；50/50 稳定。
+> - **未烧录**（用户未要求烧；板上仍是上一版 heart_vel `0896bcb`/时间弧长版）；
+>   本轮未发运动/串口命令。
+>
+> **2027-01-01 22:2x：心形速度曲线 heart_vel（时间弧长版，已被 22:5x 位置判向版取代）**：
 > - 用户要求心形按“形状方程 → 当前时刻/位置 → 斜率 → 速度填设定值”做速度曲线；已实现：
 >   `control shape heart_vel [width_mm 300..1600] [speed_mm_s 50..900]`（默认 800/300）。
 > - 方程：`x_std=16 sin^3 t`、`y_std=13cos t-5cos2t-2cos3t-cos4t`；映射
 >   `forward=(y_std+17)*w/32`、`left=x_std*w/32`；`Board_Shape_HeartAt(width,t)` 输出位置与对 t 的导数。
-> - 参考点按设定速度沿心形弧长表推进（128 点，t: π→3π）；方程切线归一化给方向，
+> - [时间弧长版] 参考点按设定速度沿心形弧长表推进（128 点，t: π→3π）；方程切线归一化给方向，
 >   **速度幅值固定为 speed**；当前实际位置误差只叠加到方向（`dir=tangent+Kp*error` 再归一化），
 >   不改变设定速度幅值；曲线走完后再用 500ms 位置误差回心尖，最后 `StopWithReason(TARGET)`。
 > - 控制层新增 `Board_Control_UpdateVelocity(vx,vy)`：速度模式运行中只更新前馈，不 Stop/预检；
@@ -1033,7 +1047,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [Tools/SerialShell](Tools/SerialShell/README.md) | **LetterShell 实时串口终端**（Python/Tkinter + 随附 pyserial）：每键立即发送、Tab 补全、Delete/Backspace/方向键/历史、ANSI、日志；49 测试 + 真机 COM8 Delete/Tab 验证；启动 start_serial_shell.bat |
 | [OpenLib/](OpenLib/) | FreeRTOS V11.1.0、LVGL 8.3（**当前停用，未链接**）、FatFs R0.16、LetterShell |
 | [Model/Lqr](Model/Lqr/README.md) | **直行/横行 LQR**：内环 LQR `[vx,vy,yaw,omega]` + 外环位置 P；DARE 默认 K、9 场景×5 种子主机仿真 `TEST PASS`（直行/横移/保持/初始 yaw 0.5rad/扰动） |
-| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) / [Board_ShapePath.c](BSP/Src/Board_ShapePath.c) | 自动路径测试任务：方波（`control test`）与矩形/五角星/心形（`control shape`）；位置形状段间用 `Board_Control_UpdateTarget` 连续换向（20mm 内切点、最后一段 TARGET），心形速度曲线用 `Board_Control_UpdateVelocity`（心形方程切线、固定速度幅值）；几何/心形方程纯函数在 Board_ShapePath（无 HAL/RTOS）；记录每段/每圈/最终精度；按需创建、结束自删；主机测试在 `Test/shape_path` |
+| [BSP/Src/Board_ControlTest.c](BSP/Src/Board_ControlTest.c) / [Board_ShapePath.c](BSP/Src/Board_ShapePath.c) | 自动路径测试任务：方波（`control test`）与矩形/五角星/心形（`control shape`）；位置形状段间用 `Board_Control_UpdateTarget` 连续换向（20mm 内切点、最后一段 TARGET），心形速度曲线用 `Board_Control_UpdateVelocity`（按当前位置找心形最近线段/斜率、固定速度幅值）；几何/心形方程纯函数在 Board_ShapePath（无 HAL/RTOS）；记录每段/每圈/最终精度；按需创建、结束自删；主机测试在 `Test/shape_path` |
 | [BSP/Src/Board_Control.c](BSP/Src/Board_Control.c) / [Board_ShellControl.c](BSP/Src/Board_ShellControl.c) | `ctrl` 任务（prio 5、768 字；当前 50Hz、PD+FF 默认、0.3m/s 临时调试；LQR 可选）：EKF 快照 → LQR → 麦轮逆运动学 → 四轮同步；`control status/stop/hold/move/vel`；启动四轮 ACK 预检；0.1m/0.3m 直行横移闭环通过 |
 | [Docs/Lqr.md](Docs/Lqr.md) | LQR 架构、模型、`control` 命令、预检/安全、主机与构建结果、实车验证步骤与限制 |
 | [Docs/HardwarePinout.md](Docs/HardwarePinout.md) | **2026-12-21 从嘉立创 EDA 网表读取的硬件映射**：DDR4 260P 逐针对照、MCU 100 针全表、外设/端子/排母/电源、TOF 口与风险清单 |
@@ -1251,6 +1265,9 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-01（heart_vel 当前位置判向）**：心形速度曲线改为每拍用当前实际位置找最近采样点/相邻线段，
+  由最近段/参数取心形方程参考点和切线斜率；速度幅值固定，位置误差只修正方向；走到最后一段并回到心尖
+  20mm 内即停车。构建 `text 169552/data 41496/bss 68232`，**未烧录**；主机 heart_vel mock closure 1.5mm / maxerr 4.6mm。
 - **2027-01-01（心形速度曲线）**：新增 `Board_Shape_HeartAt()`（心形方程位置/导数）、`Board_Control_UpdateVelocity()`；
   `control shape heart_vel [width_mm] [speed_mm_s]` 用弧长表按固定速度推进参考点、方程切线方向 + 位置误差方向修正，
   速度幅值固定；最后 500ms 回心尖。构建 `text 169296/data 41496/bss 67176`，**已烧录 Verified OK**；
