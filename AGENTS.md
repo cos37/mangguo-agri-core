@@ -87,6 +87,21 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **5×1m 往返 + LED/按键固件（2027-01-01 23:0x）**：
+>   - **LED**：新增 `Board_Led`（PC13 LED2 高=亮）+ shell `led [on|off|toggle|status]`；
+>     启动默认点亮；**KEY1 切换、KEY2 强制亮、KEY3 强制灭**（EXTI 下降沿 + 60ms 消抖）。
+>     先加了 LED 轮询任务导致 `vApplicationMallocFailedHook`（heap 太紧），改为纯 EXTI
+>     中断后不再占 heap；`heap` 空闲 4688B。`led status/off/on/toggle` 已验证。
+>   - **5×1 往返**（10 段，全程同 EKF 帧、不 stop/reset）：10/10 TARGET，TEC 全程 0，
+>     fresh=0F；前向 T≈3.0~3.5s、回向 T≈3.1~3.2s；final EKF `x=-9,y=-9` vs target
+>     `x=-13,y=-4`，闭合误差 3/4mm（约 1.3cm）；`odom yaw=-96.5°` vs EKF/gyro `-53.9°`
+>     （odom yaw 累计漂移大，EKF yaw 正常）。
+>   - **回程横向误差在累积**：max|lat| 回程 1~5 次为 26/51/51/54/**77mm**，eyaw 最高 5°、
+>     omega 最高 863~1035；前向 lat 18~22mm 稳定。最终 EKF 闭合仍小，但实际终点距离
+>     待用户测量；若实际也偏大，下一步查回程横向偏差/转向耦合。
+>   - 构建 `text 160968/data 41492/bss 66312`，已烧录。当前 EKF off、control IDLE、TEC0、
+>     LED ON。
+>
 > - **yaw I + scale1.04 1m 复测（2027-01-01 22:2x）**：`TARGET` **2.994s**，final error 3/4mm，
 >   `sway lat22mm/eyaw2°/omega674`，TEC **0**（CAN1/CAN2 均 0），missed=125，fresh=0F，
 >   loop=12ms/max=12ms；比原 10.466s 大幅改善。EKF 0.998m vs odom 0.987m；实际距离待用户测量

@@ -1,5 +1,6 @@
 #include "App.h"
 #include "Board_Logo.h"
+#include "Board_Led.h"
 #include "Board_Console.h"
 #include "Board_Log.h"
 #include "Board_Flow.h"
@@ -35,6 +36,9 @@ static volatile uint8_t s_can_rx_ready;
 void App_Init(void)
 {
     BaseType_t result;
+
+    // 上电默认点亮 LED2；KEY1~3 可在运行中切换/常亮/熄灭。
+    Board_Led_Init();
 
     result = xTaskCreate(App_CanRxTask, "canrx", APP_CANRX_TASK_STACK, NULL,
                          APP_CANRX_TASK_PRIO, &s_can_rx_task);
