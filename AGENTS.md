@@ -92,6 +92,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   loop=12ms/max=12ms；比原 10.466s 大幅改善。EKF 0.998m vs odom 0.987m；实际距离待用户测量
 >   （scale=1.04，若实际≈1.00m 则 scale 定稿）。当前 control IDLE、EKF 仍开、车在 1m 目标处。
 >
+> - **1m 回程 yaw I 复测（2027-01-01 22:3x）**：从 1m 目标 `control move -1000 0 30000`；
+>   `TARGET` **3.119s**，final error 0/5mm，`sway lat30mm/eyaw2°/omega709`，TEC0，missed=1，
+>   loop12/max12；EKF 0.998m / odom 0.987m。去程 2.994s/回程 3.119s，两向均 TARGET、无 yaw
+>   极限环；实际距离待用户测量。
+>
 > - **yaw PID 调参完成（2027-01-01 22:1x）**：COM8 接通后做 30° step 扫参（每次 MCU reset 清 TEC，
 >   再 `ekf start` + `control mode pd`）：
 >   - 原默认 kp8/kd2.5/slew0.20/lpf0.50/db1.0/0.08：`omega` ±890~1000 持续极限环，`cmdw` 反复
