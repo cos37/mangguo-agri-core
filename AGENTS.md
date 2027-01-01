@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD+FF 横向 PI 首测（2027-01-01 18:3x）**：`TARGET` 2.193s、final 2/0、eyaw 1°；
+>   但 sway `max|lat|=63mm, max|eyaw|=4°, max|omega|=1105`（PD 基线 38mm/5°/993）；
+>   max curr=726/716/780/826mA；CAN1 TEC=74、missed=98；PI（KI=0.70、无 vy D）横向明显变差。
+>   判断：去掉 vy D 后阻尼不足 + 积分滞后；已恢复 PD（KI=0、vy D=0.35）并烧录，TEC 已 reset。
+>
 > - **回退 PD+FF + 横向 PI（2027-01-01 18:1x）**：用户决定不用 LQR；默认切回 **PD+FF**（yaw PD 保持，
 >   前馈为 0 因为 yaw hold；x/y 梯形前馈）。横向位置改 **PI**：`KP=0.8, KI=0.70, I_limit=0.08m*s`，
 >   暂不加 vy D；死区内 I 衰减 0.9/拍，防到点残余积分；纵向仍 `0.8*e_bx - 0.35*vx`。已编译烧录，
