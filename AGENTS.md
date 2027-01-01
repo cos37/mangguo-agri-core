@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **缓启动首测（2027-01-01 20:3x）**：80Hz + scale0.91 + 1.5m/s² 限幅；`TARGET 3.764s`，
+>   final 0/3mm，**lat33mm/eyaw3°/omega1221**，TEC0，missed=157；`cmd` 在 0.5s 为 774mm/s、
+>   0.86s 才到 1000mm/s，说明限幅生效、不再是 0→1 阶跃。EKF 0.997m；但 ~0.86s 及停车后仍
+>   出现 `fresh=0B`（RL 缺）/`wheel_ok=0`，fresh 偶丢仍未根治。实际距离待用户测量（scale 0.91）。
+>
 > - **缓启动试验（2027-01-01 20:2x）**：用户指出误差主要在启动时。根因：1m 目标 FF 用
 >   `sqrt(2*1.0*rem)` 在 rem=1m 直接给 1.0m/s 阶跃；`WHEEL_SLEW_RPM_S=8000` 约 31ms 到 1m/s，
 >   起步打滑/yaw 冲击。已对最终 `vx_cmd/vy_cmd` 加加速度限幅：**加速 1.5m/s²（约 0.67s 到
