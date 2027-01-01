@@ -87,6 +87,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 >   ID1/2/ID4 电压查询无 ACK（反馈关闭）查不到；需提高 PD P 或加梯形速度前馈后再测 1m/s。
 >   **注意**：`motor query 1/2` 无 ACK 会把 CAN TEC 拉到 170，已 reset 清 TEC；不要重复查。
 >
+> - **PD 复测 1m（2027-01-01 18:5x）**：`TARGET` 2.373s、final 2/2、eyaw -1°；
+>   sway `max|lat|=56mm, max|eyaw|=5°, max|omega|=1163`；max curr=780/680/741/760mA；
+>   CAN1 TEC=61、missed=106；第一次 PD 为 38mm、本次 56mm，**同 PD 存在 run-to-run 摆动差异**；
+>   已 reset，默认 PD。
+>
 > - **PD+FF 横向 PID 首测（2027-01-01 18:4x）**：KI 0.30、I 限 0.04m*s、vy D 0.35；
 >   `TARGET` 2.818s、final 2/2、eyaw -1°；sway `max|lat|=55mm, max|eyaw|=6°, max|omega|=1187`；
 >   max curr=817/797/718/788mA；TEC0、missed=128。PID 比 PI（63mm）好，但仍差于 PD（38mm），
