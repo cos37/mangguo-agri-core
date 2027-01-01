@@ -1193,6 +1193,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-01（光流消费诊断，提交 `6df4d16`）**：`Board_Flow` 增加 valid 帧 raw 累计/最大幅值/总 timespan，
+  `flow status` 显示、`flow reset` 清零；`Board_Localization`/`ekf status` 增加 `flow calc`
+  （proc_frames/skipped/time/sum_fwd/sum_left），**FUSION=0 也统计**用于基线。构建
+  `text 162184/data 41492/bss 66376` 无 warning；localization 主机测试 PASS、KF/flow-fusion 测试 PASS；
+  `test_control` 因旧的 `ms==20` 假设失败（控制周期已 12ms），待更新。**未烧录**（用户暂时不实车）。
 - **2026-12-30（复检诊断版）**：复核 EKF 读取顺序与 control trace 状态机；修 `control vel` 超时上限/usage 不一致（恢复 60s，`control test`/`control move` 保持 120s）；每个测试段开始清零 `start_rc`；同步 1m 复测命令为 90000ms、构建 126668/41100/51960。主机回归全部通过；仍未烧录/实车（无 DAP）。
 - **2026-12-29（定位检查记录，基于 99d516b）**。控制层保留最近 40 次定位判定，停车后用
   `control trace` 读取。测试失败清理时保留原因，报告失败阶段和启动返回码。修正异步查询前后
