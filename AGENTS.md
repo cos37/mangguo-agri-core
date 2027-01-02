@@ -83,7 +83,8 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 > - 新增 `Test/chassis_api`（mock 下层）覆盖生命周期、位姿/状态映射、MoveTo 坐标变换、yaw 回绕、错误码；
 >   结果 PASS。`Test/shape_path` PASS；`Test/control_trace` 的 localization PASS；`test_control` 仍因旧 `ms==20`
 >   假设失败（非本轮）。固件构建无 warning：`text 169616 / data 41496 / bss 68232`。
-> - **未烧录**；板上仍是 `3b6220d` 且上次诊断 CAN1 bus-off。GitHub 推送状态待本轮完成后更新。
+> - **未烧录**；板上仍是 `3b6220d` 且上次诊断 CAN1 bus-off。
+> - 已提交 `df45c0f` 并 **推送 origin/main**（GitHub 已同步）。
 >
 > **2027-01-01 23:0x：CAN1 bus-off 诊断 + 关闭测试周期电压查询（已编译，未烧录）**：
 > - 用户 `control shape rect 1150 1150` 返回 STARTED 但车不动；`control shape status`：
@@ -1317,7 +1318,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
   位姿/状态、Move/MoveTo/TurnTo/TurnBy/Hold/SetVelocity/Stop/UpdateTarget/UpdateVelocity）；
   `App_Init` 改为只调用 `Board_Chassis_Init()`；下层新增 `Board_Control_StartYawTarget()`；
   文档 `Docs/Chassis_API.md`；新增 `Test/chassis_api` PASS。构建 `text 169616/data 41496/bss 68232`，
-  **未烧录**；`test_control` 旧 `ms==20` 失败仍在。
+  **未烧录**；`test_control` 旧 `ms==20` 失败仍在。提交 `df45c0f`，已推送 origin/main。
 - **2027-01-01（CAN1 bus-off 诊断 + 测试电压查询关闭）**：`control shape rect 1150 1150` STARTED 后不动；
   日志显示 CAN1 `BOFF=1`、TXQ `used=128/full=62321`，EKF 仅 CAN2 FR/RR fresh、`wheel_ok=0`，
   首段预检 `start_rc=-2/EKF`。已默认关闭形状/方波测试任务每 200ms 的四轮电压查询（避免 ID1/2 无 ACK
