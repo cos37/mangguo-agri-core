@@ -567,6 +567,24 @@ int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms)
                                timeout_ms, 0U, 1U);
 }
 
+int Board_Control_StartYawTarget(float yaw_ref, uint32_t timeout_ms)
+{
+    Board_Localization_Snapshot_t loc;
+
+    if (!isfinite(yaw_ref) || (timeout_ms < 100U))
+    {
+        return BOARD_CONTROL_ERR_ARG;
+    }
+    if (Board_Control_CheckLoc(BOARD_CONTROL_CHECK_START, &loc, 0U) == 0U)
+    {
+        return BOARD_CONTROL_ERR_EKF;
+    }
+    // 原地瞄准：大角度起步跳过 yaw 大误差保护；auto_stop=1 到角度/速度/位置判据后 TARGET。
+    return Board_Control_Begin(BOARD_CONTROL_MODE_POSITION, loc.x, loc.y,
+                               Board_Control_Wrap(yaw_ref), 0.0f, 0.0f,
+                               timeout_ms, 1U, 1U);
+}
+
 int Board_Control_SetYawPid(float kp, float kd, float ki)
 {
     if (!isfinite(kp) || !isfinite(kd) || !isfinite(ki) ||

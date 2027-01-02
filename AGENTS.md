@@ -4,7 +4,7 @@
 > 记录用户需求、当前进度、已确认事实和待确认事项。每次推进后必须更新「当前进度」「下一步」
 > 和「变更日志」；聊天里的结论不要只留在聊天里。标为「草稿/待确认」的内容不是已批准设计。
 
-- 最后更新：2027-01-01（Asia/Shanghai）
+- 最后更新：2027-01-02（Asia/Shanghai）
 - 工作区：`D:\micor_process_prj\mangguo\CoreBoard\Mangguo`
 - Git 分支：`main`，跟踪 `origin/main`
 - 角色：用户是项目负责人；K230 视觉部分由另一位队友负责，后续需要产出对接文件
@@ -16,7 +16,7 @@
 处于 bring-up 阶段，主控已集成 FreeRTOS + LVGL + SDIO/FatFs + LetterShell +
 Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz 麦轮里程计/陀螺仪 EKF。
 
-- 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)、**[2026-12-29 最新交接摘要](Docs/Handoff_2026-12-29.md)**
+- 入口文档：[README.md](README.md)、[BSP/README.md](BSP/README.md)、[Drivers/README.md](Drivers/README.md)、**[上层底盘接口](Docs/Chassis_API.md)**、**[2026-12-29 最新交接摘要](Docs/Handoff_2026-12-29.md)**
 - 硬件/软件结构、任务划分见上述 README；修改代码前务必读 [BSP/README.md](BSP/README.md) 的
   「CubeMX 重新生成后的检查清单」。
 
@@ -66,6 +66,25 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 4. 当前进度（2026-12-30）
 
+> **2027-01-02 21:3x：底盘上层接口封装 Board_Chassis（已编译，测试通过；未烧录）**：
+> - 用户要求把 EKF + PD+前馈控制封装成上层接口，专注下层控制，并上传 GitHub。
+> - 新增 [BSP/Inc/Board_Chassis.h](BSP/Inc/Board_Chassis.h) / [BSP/Src/Board_Chassis.c](BSP/Src/Board_Chassis.c)：
+>   - 上层只包含 `Board_Chassis.h`；接口覆盖 `Init`、`Enable/DisableLocalization`、`ResetPose`、`IsReady`、
+>     `GetPose`、`GetStatus`、`Move`、`MoveTo`（世界系绝对点、保持 yaw）、`TurnTo/TurnBy`、`Hold`、
+>     `SetVelocity`、`UpdateTarget/UpdateVelocity`、`IsBusy`、`Stop`。
+>   - 结果码和状态机（IDLE/RUNNING/DONE/STOPPED/FAILED、reason）对上层公开，底层 `reason` 做映射；
+>     `GetStatus` 附带位姿、误差、控制输出、ready、定位状态。接口无运行期 malloc；运动命令非阻塞。
+>   - 新命令沿用下层“先停旧命令→预检→启动”的语义；失败时保持停车。上层约定单任务串行发运动命令，
+>     Get* 可在其他任务读；调试 Shell 与上层运动互斥。文档见 [Docs/Chassis_API.md](Docs/Chassis_API.md)。
+> - 下层新增 `Board_Control_StartYawTarget()`（原地绝对 yaw、auto_stop=1、yaw_only=1，供 `TurnTo/TurnBy`）；
+>   `Board_Control_StartYaw()` 的持续调参语义不变。
+> - `App_Init` 现在只调用 `Board_Chassis_Init()`（内部先 `Board_Localization_Init` 再 `Board_Control_Init`），
+>   避免上层直接依赖两个下层模块。
+> - 新增 `Test/chassis_api`（mock 下层）覆盖生命周期、位姿/状态映射、MoveTo 坐标变换、yaw 回绕、错误码；
+>   结果 PASS。`Test/shape_path` PASS；`Test/control_trace` 的 localization PASS；`test_control` 仍因旧 `ms==20`
+>   假设失败（非本轮）。固件构建无 warning：`text 169616 / data 41496 / bss 68232`。
+> - **未烧录**；板上仍是 `3b6220d` 且上次诊断 CAN1 bus-off。GitHub 推送状态待本轮完成后更新。
+>
 > **2027-01-01 23:0x：CAN1 bus-off 诊断 + 关闭测试周期电压查询（已编译，未烧录）**：
 > - 用户 `control shape rect 1150 1150` 返回 STARTED 但车不动；`control shape status`：
 >   `fail phase=START leg=1 start_rc=-2 reason=EKF`；`ekf status` `fresh=0A wheel_ok=0`（仅 CAN2 FR/RR），
@@ -1058,6 +1077,7 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 | [BSP/Src/Board_ShellTest.c](BSP/Src/Board_ShellTest.c) | `motor`/`can`（CAN1+CAN2）/`imu`（实时/离线）/`bench sensors`/`bench motor` 台架测试 |
 | [BSP/Src/Board_Motor.c](BSP/Src/Board_Motor.c) / [Board_Motor.h](BSP/Inc/Board_Motor.h) | 四轮 Emm42 共享实例（FL1/FR2/RR3/RL4）；双 CAN 映射 FL/RL→CAN1、FR/RR→CAN2；EKF 与 Shell 台架共用；同步触发两路广播 + ID1 |
 | [BSP/Src/Board_Localization.c](BSP/Src/Board_Localization.c) / [Board_Localization.h](BSP/Inc/Board_Localization.h) | 50 Hz `ekf` 任务，四轮位置异步查询，约 5 Hz 电流，HWT101 和六状态 EKF。快照含位置 fresh 及查询失败掩码 |
+| [BSP/Src/Board_Chassis.c](BSP/Src/Board_Chassis.c) / [Board_Chassis.h](BSP/Inc/Board_Chassis.h) | 上层底盘 façade（只依赖控制/定位公共接口）：EKF 开关/复位、位姿/状态快照、位置移动/世界系绝对点/原地 yaw/速度/保持/停止、失败原因/状态映射；上层只包含本头文件，契约见 [Docs/Chassis_API.md](Docs/Chassis_API.md) |
 | [BSP/Src/Board_ShellEkf.c](BSP/Src/Board_ShellEkf.c) | `ekf status/reset/start/stop` |
 | [Model/KF](Model/KF/README.md) | 纯 C EKF/麦轮运动学/里程计 + 主机仿真；`test/` 可独立编译；已接入固件 |
 | [Drivers/LC307](Drivers/LC307/README.md) | LC307 光流解析器 + 162 组配置命令表（纯 C，无 HAL/RTOS）；共享库副本 `D:\micor_process_prj\OpenLib\驱动\LC307` |
@@ -1293,6 +1313,11 @@ Emm42 步进驱动 + HWT101 实时接入 + LC307 光流驱动/接入 + 100 Hz �
 
 ## 10. 变更日志
 
+- **2027-01-02（底盘上层接口封装）**：新增 `Board_Chassis.h/.c`（上层只含本头文件；封装 EKF 开关/复位、
+  位姿/状态、Move/MoveTo/TurnTo/TurnBy/Hold/SetVelocity/Stop/UpdateTarget/UpdateVelocity）；
+  `App_Init` 改为只调用 `Board_Chassis_Init()`；下层新增 `Board_Control_StartYawTarget()`；
+  文档 `Docs/Chassis_API.md`；新增 `Test/chassis_api` PASS。构建 `text 169616/data 41496/bss 68232`，
+  **未烧录**；`test_control` 旧 `ms==20` 失败仍在。
 - **2027-01-01（CAN1 bus-off 诊断 + 测试电压查询关闭）**：`control shape rect 1150 1150` STARTED 后不动；
   日志显示 CAN1 `BOFF=1`、TXQ `used=128/full=62321`，EKF 仅 CAN2 FR/RR fresh、`wheel_ok=0`，
   首段预检 `start_rc=-2/EKF`。已默认关闭形状/方波测试任务每 200ms 的四轮电压查询（避免 ID1/2 无 ACK

@@ -69,8 +69,9 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 │  ├─ Emm42/              # Emm42 V5.0 CAN 驱动库（含用法与迁移说明）
 │  ├─ HWT101/             # HWT101 字节流解析库
 │  └─ LC307/              # LC307 光流解析/配置库
-├─ Docs/                  # 硬件引脚表、CubeMX/BSP 同步说明
+├─ Docs/                  # 硬件引脚表、CubeMX/BSP 同步说明、上层接口
 │  ├─ HardwarePinout.md   # 核心板/底板网表引脚映射
+│  ├─ Chassis_API.md      # 上层底盘接口契约（Board_Chassis）
 │  └─ CubeMX_Sync_2026-12-21.md  # 本次硬件适配的配置与手工补丁说明
 ├─ OpenLib/               # 工程内第三方库
 │  ├─ FreeRTOS/           # V11.1.0 内核
@@ -96,6 +97,11 @@ SDIO/FatFs 存储、LetterShell 调试终端，以及 Emm42 闭环步进电机 C
 | `ctrl` | 5 | 768 | 50 Hz 直行/横行，PD+FF 默认，LQR 可选，麦轮逆运动学与四轮同步（`Board_Control`） |
 | `shell` | 3 | 2048 | LetterShell 与 SD 挂载 |
 | `log` | 1 | 2048 | 低优先级日志任务：环形缓冲 → 4 KB 批量 FatFs 写入 / 分段 / sync |
+
+**上层底盘接口**：上层任务只包含 [`BSP/Inc/Board_Chassis.h`](BSP/Inc/Board_Chassis.h)，通过
+`Board_Chassis_Init`、`EnableLocalization`、`GetPose/GetStatus`、`Move/MoveTo/TurnTo/TurnBy`、
+`SetVelocity/Hold/Stop` 使用底盘，不直接依赖 `Board_Control`/`Board_Localization`/`Board_Motor`。
+接口、状态机、错误码和并发约束见 [Docs/Chassis_API.md](Docs/Chassis_API.md)。
 
 ### 几个设计取舍
 

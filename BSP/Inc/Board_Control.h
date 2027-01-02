@@ -150,6 +150,9 @@ typedef struct
 // 2027-01-01 调参语义：持续闭环，到目标不自动停（auto_stop=0）；timeout_ms=0 表示无限，
 // 直到 yaw stop / control stop；yaw-only 跳过 25°/500ms 大误差保护和 500ms 缺轮 EKF 保护。
 int Board_Control_StartYaw(float yaw_ref, uint32_t timeout_ms);
+// 原地转到 yaw_ref 并自动 TARGET 停车（供底盘上层接口使用；StartYaw 仍是持续闭环调参语义）。
+// 大角度起步不触发 25°/500ms yaw 保护；timeout_ms 必须 >=100ms。
+int Board_Control_StartYawTarget(float yaw_ref, uint32_t timeout_ms);
 int Board_Control_SetYawPid(float kp, float kd, float ki);
 int Board_Control_SetYawDynamics(float slew, float lpf);
 int Board_Control_SetYawDeadband(float deg, float omega);

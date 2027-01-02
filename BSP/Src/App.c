@@ -6,9 +6,8 @@
 #include "Board_Flow.h"
 #include "Board_Imu.h"
 #include "Board_Can.h"
-#include "Board_Control.h"
 #include "Board_Motor.h"
-#include "Board_Localization.h"
+#include "Board_Chassis.h"
 #include "Board_Shell.h"
 #include "Board_Storage.h"
 #include "FreeRTOS.h"
@@ -73,11 +72,8 @@ void App_Init(void)
     // HWT101 gyro on USART2 (PA2/PA3, U14), 115200 8N1.
     Board_Imu_Init();
 
-    // 100Hz 定位：四轮里程计 + HWT101 EKF（光流尚未接入）。
-    Board_Localization_Init();
-
-    // 100Hz LQR 控制任务（直行/横行 + yaw 保持）；默认 IDLE，需 `control` 命令启动。
-    Board_Control_Init();
+    // 底盘统一入口：内部初始化定位 EKF 和控制任务，上层只依赖 Board_Chassis 接口。
+    Board_Chassis_Init();
 }
 
 static void App_CanRxNotify(void *context)

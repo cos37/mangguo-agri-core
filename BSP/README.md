@@ -20,6 +20,7 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 | Shell 文件/编辑 | `BSP/Src/Board_ShellFs.c` + `BSP/Inc/Board_ShellFs.h`：`mkdir`/`touch`/`cat`(`read`)/`write`/`append`/`pwd` 与行编辑器 `edit`（固定 64 行 × 100 字节、无 malloc，`save` 时才写卡）；见 [Docs/ShellFs.md](../Docs/ShellFs.md) |
 | 定位 | `Model/KF` 提供 X 型麦轮里程计和 HWT101 6 状态 EKF。`Board_Localization` 以 50 Hz 异步查询四轮，光流未接入。见 [定位与中止诊断](../Docs/Localization.md) |
 | 运动控制 | `Model/Lqr`（纯 C，直行/横行 + yaw 保持）+ `Board_Control` 任务（50Hz，prio 5/768 字）；`Board_ShellControl.c` 提供 `control`；实车 0.1m/0.3m 直行横移全部 TARGET（误差 3~5mm）；**IMU yaw/omega 符号 -1**；见 [Docs/Lqr.md](../Docs/Lqr.md) |
+| 上层接口 | `Board_Chassis.h/.c`：封装 `Board_Localization`（EKF）与 `Board_Control`（默认 PD+FF），提供生命周期/位姿/状态/位置与 yaw 目标/速度/停止接口；上层只包含 `Board_Chassis.h`，契约见 [Docs/Chassis_API.md](../Docs/Chassis_API.md) |
 
 ### 引脚映射
 
@@ -69,11 +70,12 @@ FreeRTOS、LVGL、FatFs、LetterShell 的源码均已随工程本地保存（Fre
 - `BSP/Src/Board_Imu.c` + `BSP/Inc/Board_Imu.h`：HWT101 绑定 USART2（PA2/PA3，U14，115200），RX 中断只入 StreamBuffer，`imu` 任务解析/发布快照；`USART2_IRQHandler` 定义在 `Board_Imu.c`。
 - `BSP/Src/Board_Motor.c` + `BSP/Inc/Board_Motor.h`：四轮 Emm42 共享实例（FL=1、FR=2、RR=3、RL=4），EKF 与 Shell 台架共用；避免同 ID 重复注册。双 CAN 映射：FL/RL 在 CAN1，FR/RR 在 CAN2（`Board_Config.h` 的 `BOARD_MOTOR_CAN_*`）。
 - `BSP/Src/Board_Localization.c` + `BSP/Inc/Board_Localization.h` 实现 50 Hz 定位任务（prio 4、1024 字栈）。每轮先读位置与 fresh 标志，再发下一拍查询，发布 EKF 和纯里程计快照。
+- `BSP/Src/Board_Chassis.c` + `BSP/Inc/Board_Chassis.h`：上层底盘 façade；只依赖控制/定位公共接口，管理 EKF 开关/复位、位姿/状态快照、位置移动/绝对点移动/原地 yaw/速度/保持/停止。上层只包含本头文件；详细契约见 [Docs/Chassis_API.md](../Docs/Chassis_API.md)。
 - `BSP/Src/Board_ShellEkf.c`：`ekf status/reset/start/stop`。
 - `Model/KF/inc/mecanum_ekf.h`、`Model/KF/src/mecanum_ekf.c`：纯 C EKF/运动学/里程计；主机仿真 `Model/KF/test`。
 - `BSP/Src/ffsystem_freertos.c`：FatFs R0.16 的 FreeRTOS 互斥量实现。
 - `BSP/Src/Board_Can.c`：CAN1/CAN2 双总线的 pass-all FIFO0 过滤器（bank0/bank14）、启动、CAN2 的 RX0/TX 中断向量和 HAL RX/TX 回调转发（ISR 只入队）。Emm42 的 TX 队列为**每条总线独立 128 帧**，帧内带 `hcan`；一条总线满/bus-off 不会阻塞另一条。
-- `BSP/Src/App.c`：先启动 CAN1 再启动 CAN2，`Board_Motor_Init()` 按左右映射注册 4 个电机（FL/RL→CAN1，FR/RR→CAN2）；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Localization_Init()` 创建 `ekf` 任务（prio 4、1024 字栈）、`Board_Control_Init()` 创建 `ctrl` 任务（prio 5、768 字栈；不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
+- `BSP/Src/App.c`：先启动 CAN1 再启动 CAN2，`Board_Motor_Init()` 按左右映射注册 4 个电机（FL/RL→CAN1，FR/RR→CAN2）；创建 CAN RX / logo / Shell 任务，并调用 `Board_Log_Init()` 创建低优先级 `log` 任务、`Board_Flow_Init()` 创建 `flow` 任务（prio 2、1024 字栈）、`Board_Imu_Init()` 创建 `imu` 任务（prio 2、512 字栈）、`Board_Chassis_Init()` 统一创建 `ekf`（prio 4、1024 字栈）和 `ctrl`（prio 5、768 字栈）任务（不再创建 LVGL 任务）；logo 任务画完 logo 后退出，CAN RX 任务解析 Emm42 帧。
 - `BSP/Src/FreeRTOS_Heap.c`：FreeRTOS heap 数组 `ucHeap`，放在 CCMRAM。
 - `BSP/Inc/FreeRTOSConfig.h`、`BSP/Inc/lv_conf.h`、`BSP/Inc/ffconf.h`、`BSP/Inc/Board_Config.h`：配置入口。
 
